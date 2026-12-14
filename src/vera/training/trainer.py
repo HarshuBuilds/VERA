@@ -16,7 +16,7 @@ from torch.utils.data import DataLoader
 
 from vera.data.base import TaskSpec
 from vera.training.checkpoint import load_checkpoint, save_checkpoint
-from vera.training.losses import TaskLossAdapter
+from vera.training.losses import TaskLossAdapter, compute_ponder_task_loss
 from vera.utils.config import VERAConfig
 from vera.utils.profiling import configure_cpu_threads, count_active_params, get_rss_mb
 
@@ -46,6 +46,9 @@ class TrainConfig:
     save_checkpoints: bool = True
     save_json_logs: bool = True
     measure_eval_latency: bool = False
+    ponder_prior_lambda: float = 0.30
+    ponder_beta: float = 0.01
+    eval_halting_mode: str | None = None
 
     @classmethod
     def from_vera_config(cls, cfg: VERAConfig, **overrides: Any) -> TrainConfig:
@@ -63,6 +66,8 @@ class TrainConfig:
             "seed": int(cfg.project.seed),
             "checkpoints_dir": str(cfg.paths.checkpoints_dir),
             "experiments_dir": str(cfg.paths.experiments_dir),
+            "ponder_prior_lambda": float(cfg.computation.ponder_prior_lambda),
+            "ponder_beta": float(cfg.computation.ponder_beta),
         }
         kwargs.update(overrides)
         return cls(**kwargs)
@@ -197,6 +202,7 @@ class Trainer:
         total_samples = 0
         loss_sum = 0.0
         metric_sum = 0.0
+        steps_sum = 0.0
 
         has_graph = hasattr(self.model, "graph")
         for batch_idx, batch in enumerate(train_loader):
@@ -213,7 +219,30 @@ class Trainer:
             else:
                 output = self.model(batch)
             logits = output["logits"] if isinstance(output, dict) else output.logits
-            loss = self.loss_adapter.compute_loss(logits, batch)
+            all_step_logits = (
+                output["all_step_logits"]
+                if isinstance(output, dict)
+                else getattr(output, "all_step_logits", None)
+            )
+            step_dist = (
+                output["step_distribution"]
+                if isinstance(output, dict)
+                else getattr(output, "step_distribution", None)
+            )
+            if (
+                step_dist is not None
+                and all_step_logits is not None
+                and len(all_step_logits) > 1
+            ):
+                loss = compute_ponder_task_loss(
+                    self.loss_adapter,
+                    output,
+                    batch,
+                    prior_lambda=float(self.train_config.ponder_prior_lambda),
+                    ponder_beta=float(self.train_config.ponder_beta),
+                )
+            else:
+                loss = self.loss_adapter.compute_loss(logits, batch)
 
             if not torch.isfinite(loss):
                 raise FloatingPointError(
@@ -241,6 +270,15 @@ class Trainer:
             bs = batch.batch_size
             total_samples += bs
             loss_sum += float(loss.item()) * bs
+            steps_tensor = (
+                output["steps_taken"]
+                if isinstance(output, dict)
+                else getattr(output, "steps_taken", None)
+            )
+            if steps_tensor is not None:
+                steps_sum += float(steps_tensor.detach().to(torch.float32).sum().item())
+            else:
+                steps_sum += float(bs)
             with torch.no_grad():
                 batch_metrics = self.loss_adapter.compute_metrics(
                     logits,
@@ -253,6 +291,7 @@ class Trainer:
         return {
             "loss": loss_sum / max(1, total_samples),
             "primary_metric": metric_sum / max(1, total_samples),
+            "mean_steps": steps_sum / max(1, total_samples),
         }
 
     def save(self, path: str | Path) -> Path:
@@ -348,6 +387,7 @@ class Trainer:
                     task_spec=self.task_spec,
                     split="val",
                     device=self.device,
+                    halting_mode=self.train_config.eval_halting_mode,
                 )
 
             self.current_epoch = epoch_idx
@@ -358,7 +398,11 @@ class Trainer:
                 else train_stats["primary_metric"]
             )
             val_exact = val_report.exact_match if val_report is not None else 0.0
-            mean_steps = val_report.mean_steps if val_report is not None else 1.0
+            mean_steps = (
+                val_report.mean_steps
+                if val_report is not None
+                else train_stats.get("mean_steps", 1.0)
+            )
 
             if self.evolution_controller is not None and val_loader is not None:
                 decision = self.evolution_controller.maybe_evolve(
@@ -390,6 +434,7 @@ class Trainer:
                             task_spec=self.task_spec,
                             split="val",
                             device=self.device,
+                            halting_mode=self.train_config.eval_halting_mode,
                         )
                         val_loss = val_report.loss
                         val_metric = val_report.primary_metric
