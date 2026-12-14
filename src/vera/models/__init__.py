@@ -3,6 +3,8 @@
 from vera.models.baselines import (
     MLPBaseline,
     ModelOutput,
+    SmallGRUBaseline,
+    SmallTransformerBaseline,
     StaticRecursiveModel,
     UnrolledResNet,
 )
@@ -41,6 +43,8 @@ __all__ = [
     "StaticRecursiveModel",
     "MLPBaseline",
     "UnrolledResNet",
+    "SmallGRUBaseline",
+    "SmallTransformerBaseline",
     "INPUT_NODE",
     "OUTPUT_NODE",
     "NodeType",
