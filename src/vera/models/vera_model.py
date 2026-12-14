@@ -1,4 +1,4 @@
-"""VERA model integrating InputAdapter, Encoder, RecursiveCore(ComputationalGraph), and Decoder."""
+"""VERA model integrating InputAdapter, Encoder, RecursiveCore(ComputationalGraph), Decoder, and AdaptiveComputationController."""
 
 from __future__ import annotations
 
@@ -7,7 +7,14 @@ from typing import Any, Literal
 import torch
 import torch.nn as nn
 
-from vera.models.baselines import ModelOutput, _extract_batch, _get_field, _infer_pos_mode
+from vera.computation.halting import (
+    AdaptiveComputationController,
+    AdaptiveOutput,
+    HaltingMode,
+    PonderHaltingHead,
+    normalize_halting_mode,
+)
+from vera.models.baselines import _extract_batch, _get_field, _infer_pos_mode
 from vera.models.core import (
     Decoder,
     Encoder,
@@ -19,7 +26,7 @@ from vera.models.graph import ComputationalGraph, GraphTopology
 
 
 class VERAModel(nn.Module):
-    """Variable-structure Evolving Recursive Architecture (Phase 2: dynamic DAG core)."""
+    """Variable-structure Evolving Recursive Architecture (dynamic DAG + adaptive computation)."""
 
     def __init__(
         self,
@@ -36,6 +43,13 @@ class VERAModel(nn.Module):
         graph: ComputationalGraph | None = None,
         init_node_types: list[str] | tuple[str, ...] | None = None,
         default_rank: int = 24,
+        halting_mode: HaltingMode | str = HaltingMode.FIXED,
+        t_min: int = 2,
+        eps_state: float = 0.02,
+        eps_out: float = 0.01,
+        patience: int = 2,
+        ponder_cdf_threshold: float = 0.90,
+        confidence_threshold: float = 0.85,
     ) -> None:
         super().__init__()
         self.hidden_dim = int(hidden_dim)
@@ -67,6 +81,17 @@ class VERAModel(nn.Module):
             output_dim=output_dim,
             task_mode=task_mode,
         )
+        self.halting_controller = AdaptiveComputationController(
+            hidden_dim=self.hidden_dim,
+            t_min=t_min,
+            t_max=self.t_steps,
+            eps_state=eps_state,
+            eps_out=eps_out,
+            patience=patience,
+            ponder_cdf_threshold=ponder_cdf_threshold,
+            confidence_threshold=confidence_threshold,
+            default_mode=halting_mode,
+        )
 
     @property
     def graph(self) -> ComputationalGraph:
@@ -77,6 +102,20 @@ class VERAModel(nn.Module):
     def graph(self, new_graph: ComputationalGraph) -> None:
         self.core.graph = new_graph
 
+    @property
+    def halting_head(self) -> PonderHaltingHead:
+        """Direct handle to the learned PonderNet halting head."""
+        return self.halting_controller.halting_head
+
+    @property
+    def halting_mode(self) -> HaltingMode:
+        """Default halting policy used when `forward(..., halting_mode=None)`."""
+        return self.halting_controller.default_mode
+
+    @halting_mode.setter
+    def halting_mode(self, mode: HaltingMode | str) -> None:
+        self.halting_controller.default_mode = normalize_halting_mode(mode)
+
     @classmethod
     def from_task_spec(
         cls,
@@ -84,6 +123,7 @@ class VERAModel(nn.Module):
         config: Any,
         topology: GraphTopology | dict[str, Any] | None = None,
         t_steps: int | None = None,
+        halting_mode: HaltingMode | str | None = None,
     ) -> VERAModel:
         """Construct VERAModel from TaskSpec and VERAConfig (or dicts), optionally restoring topology."""
         model_cfg = _get_field(config, "model", config)
@@ -92,6 +132,7 @@ class VERAModel(nn.Module):
 
         hidden_dim = int(_get_field(model_cfg, "hidden_dim", 48))
         resolved_steps = t_steps if t_steps is not None else int(_get_field(comp_cfg, "t_max", 6))
+        resolved_mode = halting_mode if halting_mode is not None else HaltingMode.FIXED
 
         graph_module: ComputationalGraph | None = None
         if topology is not None:
@@ -114,6 +155,13 @@ class VERAModel(nn.Module):
             graph=graph_module,
             init_node_types=_get_field(graph_cfg, "init_node_types", None),
             default_rank=int(_get_field(graph_cfg, "default_rank", 24)),
+            halting_mode=resolved_mode,
+            t_min=int(_get_field(comp_cfg, "t_min", 2)),
+            eps_state=float(_get_field(comp_cfg, "eps_state", 0.02)),
+            eps_out=float(_get_field(comp_cfg, "eps_out", 0.01)),
+            patience=int(_get_field(comp_cfg, "patience", 2)),
+            ponder_cdf_threshold=float(_get_field(comp_cfg, "ponder_cdf_threshold", 0.90)),
+            confidence_threshold=float(_get_field(comp_cfg, "confidence_threshold", 0.85)),
         )
 
     def serialize_topology(self) -> dict[str, Any]:
@@ -141,54 +189,27 @@ class VERAModel(nn.Module):
         decode_all_steps: bool = False,
         record_hooks: bool = False,
         ablate_node_id: str | None = None,
+        halting_mode: HaltingMode | str | None = None,
         **_: Any,
-    ) -> ModelOutput:
-        """Run recursive DAG refinement and return ModelOutput."""
+    ) -> AdaptiveOutput:
+        """Run recursive DAG refinement under adaptive or fixed computation control."""
         inputs, attention_mask, grid_shape = _extract_batch(batch)
-        num_steps = int(t_max_override) if t_max_override is not None else self.t_steps
 
         if record_hooks:
             self.graph.clear_recorded_hooks()
 
         e_in = self.input_adapter(inputs, attention_mask=attention_mask, grid_shape=grid_shape)
-        u, h_t = self.encoder(e_in, attention_mask=attention_mask)
-        mask_exp = attention_mask.float().unsqueeze(-1) if attention_mask is not None else None
+        u, h_0 = self.encoder(e_in, attention_mask=attention_mask)
 
-        states: list[torch.Tensor] = []
-        residuals: list[torch.Tensor] = []
-
-        for t in range(num_steps):
-            h_next = self.core.step(
-                h_t,
-                u,
-                attention_mask,
-                t,
-                record_hooks=record_hooks,
-                ablate_node_id=ablate_node_id,
-            )
-            if mask_exp is not None:
-                diff = ((h_next - h_t) * mask_exp).flatten(start_dim=1).norm(dim=-1)
-                base = (h_t * mask_exp).flatten(start_dim=1).norm(dim=-1) + 1e-6
-            else:
-                diff = (h_next - h_t).flatten(start_dim=1).norm(dim=-1)
-                base = h_t.flatten(start_dim=1).norm(dim=-1) + 1e-6
-            residuals.append(diff / base)
-            states.append(h_next)
-            h_t = h_next
-
-        if decode_all_steps:
-            all_step_logits = [self.decoder(h_s, attention_mask=attention_mask) for h_s in states]
-            final_logits = all_step_logits[-1]
-        else:
-            final_logits = self.decoder(states[-1], attention_mask=attention_mask)
-            all_step_logits = [final_logits]
-
-        steps_taken = torch.full(
-            (inputs.shape[0],), num_steps, dtype=torch.long, device=inputs.device
-        )
-        return ModelOutput(
-            logits=final_logits,
-            all_step_logits=all_step_logits,
-            steps_taken=steps_taken,
-            state_residuals=residuals,
+        return self.halting_controller(
+            core=self.core,
+            decoder=self.decoder,
+            h_0=h_0,
+            u=u,
+            attention_mask=attention_mask,
+            t_max_override=t_max_override,
+            halting_mode=halting_mode,
+            decode_all_steps=decode_all_steps,
+            record_hooks=record_hooks,
+            ablate_node_id=ablate_node_id,
         )
