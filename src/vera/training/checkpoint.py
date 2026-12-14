@@ -73,7 +73,12 @@ def _build_stable_optimizer_state(
         return {"param_groups": [], "state_by_name": {}}
 
     stable_hook = getattr(model, "named_stable_parameters", None)
-    named_params = stable_hook() if callable(stable_hook) else dict(model.named_parameters())
+    if callable(stable_hook):
+        from vera.evolution.controller import OptimizerStatePreserver
+
+        return OptimizerStatePreserver.snapshot(model, optimizer)
+
+    named_params = dict(model.named_parameters())
     id_to_name = {id(param): name for name, param in named_params.items()}
 
     sd = optimizer.state_dict()
@@ -266,17 +271,21 @@ def load_checkpoint(
     model.load_state_dict(payload["model_state_dict"])
 
     if optimizer is not None:
-        if payload.get("optimizer_state_dict") is not None:
+        stable_hook = getattr(model, "named_stable_parameters", None)
+        stable_state = payload.get("optimizer_stable_state")
+        if callable(stable_hook) and stable_state:
+            from vera.evolution.controller import OptimizerStatePreserver
+
+            OptimizerStatePreserver.apply_to_optimizer(model, optimizer, stable_state)
+        elif payload.get("optimizer_state_dict") is not None:
             try:
                 optimizer.load_state_dict(payload["optimizer_state_dict"])
             except ValueError:
                 _restore_optimizer_from_stable_state(
-                    model, optimizer, payload.get("optimizer_stable_state", {})
+                    model, optimizer, stable_state or {}
                 )
-        elif payload.get("optimizer_stable_state"):
-            _restore_optimizer_from_stable_state(
-                model, optimizer, payload["optimizer_stable_state"]
-            )
+        elif stable_state:
+            _restore_optimizer_from_stable_state(model, optimizer, stable_state)
 
     if scheduler is not None and payload.get("scheduler_state_dict") is not None:
         scheduler.load_state_dict(payload["scheduler_state_dict"])
