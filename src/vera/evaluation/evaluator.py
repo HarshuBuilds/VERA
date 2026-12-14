@@ -37,6 +37,9 @@ class EvalReport:
     est_flops: int
     peak_rss_mb: float
     num_samples: int
+    std_steps: float = 0.0
+    steps_histogram: dict[int, int] = field(default_factory=dict)
+    compute_savings_vs_tmax: float = 0.0
     metrics: dict[str, float] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -48,9 +51,15 @@ def _forward_model(
     model: nn.Module,
     batch: TaskBatch,
     t_max_override: int | None = None,
+    halting_mode: Any = None,
 ) -> Any:
+    kwargs: dict[str, Any] = {}
     if t_max_override is not None:
-        return model(batch, t_max_override=t_max_override)
+        kwargs["t_max_override"] = t_max_override
+    if halting_mode is not None:
+        kwargs["halting_mode"] = halting_mode
+    if kwargs:
+        return model(batch, **kwargs)
     return model(batch)
 
 
@@ -75,6 +84,7 @@ class Evaluator:
         split: str = "val",
         device: str | torch.device = "cpu",
         t_max_override: int | None = None,
+        halting_mode: Any = None,
     ) -> EvalReport:
         """Run evaluation over `dataloader` and return an `EvalReport`."""
         was_training = model.training
@@ -82,13 +92,13 @@ class Evaluator:
 
         total_samples = 0
         total_loss_sum = 0.0
-        total_steps_sum = 0.0
         total_valid_input_tokens = 0
         exact_match_sum = 0.0
         correct_tokens = 0.0
         total_valid_targets = 0.0
         peak_rss = get_rss_mb()
 
+        all_steps: list[torch.Tensor] = []
         all_preds: list[torch.Tensor] = []
         all_targets: list[torch.Tensor] = []
         first_batch: TaskBatch | None = None
@@ -102,7 +112,12 @@ class Evaluator:
                     if first_batch is None:
                         first_batch = batch
 
-                    output = _forward_model(model, batch, t_max_override=t_max_override)
+                    output = _forward_model(
+                        model,
+                        batch,
+                        t_max_override=t_max_override,
+                        halting_mode=halting_mode,
+                    )
                     logits = output["logits"] if isinstance(output, dict) else output.logits
                     steps_taken = (
                         output["steps_taken"]
@@ -114,7 +129,7 @@ class Evaluator:
                     bs = batch.batch_size
                     total_samples += bs
                     total_loss_sum += float(loss.item()) * bs
-                    total_steps_sum += float(steps_taken.to(torch.float32).sum().item())
+                    all_steps.append(steps_taken.detach().to(torch.float32).cpu().reshape(-1))
                     total_valid_input_tokens += int(batch.attention_mask.sum().item())
 
                     if batch.targets.is_floating_point():
@@ -147,7 +162,27 @@ class Evaluator:
                     peak_rss = max(peak_rss, get_rss_mb())
 
             mean_loss = total_loss_sum / max(1, total_samples)
-            mean_steps = total_steps_sum / max(1, total_samples)
+            if all_steps:
+                flat_steps = torch.cat(all_steps)
+                mean_steps = float(flat_steps.mean().item())
+                std_steps = float(flat_steps.std(unbiased=False).item()) if flat_steps.numel() > 1 else 0.0
+                uniq, counts = torch.unique(
+                    flat_steps.round().to(torch.int64), sorted=True, return_counts=True
+                )
+                steps_histogram = {int(k): int(v) for k, v in zip(uniq.tolist(), counts.tolist())}
+                max_observed = max(1, int(flat_steps.max().item()))
+            else:
+                mean_steps = 1.0
+                std_steps = 0.0
+                steps_histogram = {}
+                max_observed = 1
+
+            t_max_ref = (
+                int(t_max_override)
+                if t_max_override is not None
+                else int(getattr(model, "t_steps", getattr(model, "num_blocks", max_observed)))
+            )
+            compute_savings = float(1.0 - (mean_steps / max(1, t_max_ref)))
 
             metrics: dict[str, float] = {}
             if is_regression:
@@ -195,7 +230,12 @@ class Evaluator:
             latency_ms = 0.0
             if self.measure_latency and first_batch is not None:
                 latency_ms = measure_cpu_latency(
-                    lambda b: _forward_model(model, b, t_max_override=t_max_override),
+                    lambda b: _forward_model(
+                        model,
+                        b,
+                        t_max_override=t_max_override,
+                        halting_mode=halting_mode,
+                    ),
                     first_batch,
                     warmup=1,
                     runs=max(1, self.latency_runs),
@@ -225,6 +265,9 @@ class Evaluator:
             est_flops=int(est_flops),
             peak_rss_mb=float(peak_rss),
             num_samples=int(total_samples),
+            std_steps=float(std_steps),
+            steps_histogram=steps_histogram,
+            compute_savings_vs_tmax=float(compute_savings),
             metrics=metrics,
         )
 
