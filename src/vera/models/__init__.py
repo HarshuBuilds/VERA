@@ -15,6 +15,19 @@ from vera.models.core import (
     SinusoidalPositionalEncoding,
     StaticResidualBlock,
 )
+from vera.models.graph import (
+    INPUT_NODE,
+    OUTPUT_NODE,
+    ComputationalGraph,
+    EdgeSpec,
+    GraphTopology,
+    NodeModule,
+    NodeSpec,
+    NodeType,
+    edge_key,
+    parse_edge_key,
+)
+from vera.models.vera_model import VERAModel
 
 __all__ = [
     "RMSNorm",
@@ -28,4 +41,15 @@ __all__ = [
     "StaticRecursiveModel",
     "MLPBaseline",
     "UnrolledResNet",
+    "INPUT_NODE",
+    "OUTPUT_NODE",
+    "NodeType",
+    "NodeSpec",
+    "EdgeSpec",
+    "GraphTopology",
+    "NodeModule",
+    "ComputationalGraph",
+    "edge_key",
+    "parse_edge_key",
+    "VERAModel",
 ]
