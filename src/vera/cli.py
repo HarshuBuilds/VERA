@@ -13,16 +13,29 @@ from vera import __version__
 from vera.computation.halting import HaltingMode
 from vera.data.base import TaskSpec
 from vera.data.tasks import TASK_REGISTRY, build_task_dataloaders, get_task_spec
+from vera.evaluation.benchmarks import (
+    AblationRunner,
+    BenchmarkRunner,
+    DEFAULT_ABLATIONS,
+    DEFAULT_BENCHMARK_MODELS,
+)
 from vera.evaluation.evaluator import Evaluator
 from vera.evolution.controller import SelfEvolutionController
 from vera.evolution.metrics import ContributionTracker
-from vera.models.baselines import MLPBaseline, StaticRecursiveModel, UnrolledResNet
+from vera.models.baselines import (
+    MLPBaseline,
+    SmallGRUBaseline,
+    SmallTransformerBaseline,
+    StaticRecursiveModel,
+    UnrolledResNet,
+)
 from vera.models.vera_model import VERAModel
 from vera.training.checkpoint import inspect_checkpoint, load_checkpoint
 from vera.training.trainer import TrainConfig, Trainer
 from vera.utils.config import VERAConfig, load_config
 from vera.utils.profiling import configure_cpu_threads, count_active_params
 from vera.utils.seed import set_seed
+from vera.visualization.plots import generate_all_plots
 
 HALTING_MODE_CHOICES: tuple[str, ...] = tuple(m.value for m in HaltingMode)
 
@@ -35,6 +48,12 @@ MODEL_FACTORIES: dict[str, Callable[..., nn.Module]] = {
     ),
     "mlp": lambda spec, cfg, halting_mode=None, t_steps=None: MLPBaseline.from_task_spec(spec, cfg),
     "unrolled_resnet": lambda spec, cfg, halting_mode=None, t_steps=None: UnrolledResNet.from_task_spec(
+        spec, cfg
+    ),
+    "small_gru": lambda spec, cfg, halting_mode=None, t_steps=None: SmallGRUBaseline.from_task_spec(
+        spec, cfg
+    ),
+    "small_transformer": lambda spec, cfg, halting_mode=None, t_steps=None: SmallTransformerBaseline.from_task_spec(
         spec, cfg
     ),
 }
@@ -314,6 +333,102 @@ def _handle_inspect_ckpt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _handle_benchmark(args: argparse.Namespace) -> int:
+    runner = BenchmarkRunner(config=args.config)
+    summary = runner.run(
+        tasks=args.tasks,
+        models=args.models,
+        seeds=args.seeds,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        output_dir=args.output_dir,
+        checkpoints_dir=args.checkpoints_dir,
+        save_checkpoints=args.save_checkpoints,
+    )
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        meta = summary["metadata"]
+        print(
+            f"[VERA benchmark] profile={meta['profile']} tasks={len(meta['tasks'])} "
+            f"models={len(meta['models'])} seeds={meta['seeds']} "
+            f"wall={meta['total_wall_sec']:.2f}s artifacts={summary['artifacts']}"
+        )
+        for row in summary["aggregated"]:
+            print(
+                f"  - {row['task']} | {row['variant']}: "
+                f"metric={row['primary_metric_mean']:.4f}±{row['primary_metric_std']:.4f} "
+                f"params={row['active_params_mean']:.0f} "
+                f"steps={row['mean_steps_mean']:.2f}"
+            )
+    return 0
+
+
+def _handle_ablate(args: argparse.Namespace) -> int:
+    runner = AblationRunner(config=args.config)
+    summary = runner.run(
+        tasks=args.tasks,
+        ablations=args.ablations,
+        seeds=args.seeds,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        output_dir=args.output_dir,
+        checkpoints_dir=args.checkpoints_dir,
+        save_checkpoints=args.save_checkpoints,
+    )
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        meta = summary["metadata"]
+        print(
+            f"[VERA ablate] profile={meta['profile']} tasks={len(meta['tasks'])} "
+            f"ablations={len(meta['ablations'])} seeds={meta['seeds']} "
+            f"wall={meta['total_wall_sec']:.2f}s artifacts={summary['artifacts']}"
+        )
+        for row in summary["aggregated"]:
+            print(
+                f"  - {row['task']} | {row['variant']}: "
+                f"metric={row['primary_metric_mean']:.4f}±{row['primary_metric_std']:.4f} "
+                f"delta={row.get('delta_metric_vs_full', 0.0):+.4f} "
+                f"steps={row['mean_steps_mean']:.2f}"
+            )
+    return 0
+
+
+def _handle_visualize(args: argparse.Namespace) -> int:
+    generated = generate_all_plots(
+        summary_json_paths=args.inputs,
+        out_dir=args.output_dir,
+        dpi=int(args.dpi),
+    )
+    payload = {"output_dir": str(args.output_dir), "figures": [str(p) for p in generated]}
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"[VERA visualize] generated {len(generated)} figure(s) in {args.output_dir}")
+        for fig_path in generated:
+            print(f"  - {fig_path}")
+    return 0
+
+
+def _add_suite_runner_args(subparser: argparse.ArgumentParser) -> None:
+    """Register shared multi-seed benchmark and ablation CLI arguments."""
+    subparser.add_argument("--config", type=str, default="configs/cpu_small.yaml")
+    subparser.add_argument(
+        "--tasks",
+        nargs="+",
+        default=sorted(TASK_REGISTRY.keys()),
+        choices=sorted(TASK_REGISTRY.keys()),
+    )
+    subparser.add_argument("--seeds", nargs="+", type=int, default=[42, 123, 456])
+    subparser.add_argument("--epochs", type=int, default=None)
+    subparser.add_argument("--batch-size", type=int, default=None)
+    subparser.add_argument("--output-dir", type=str, default="results/tables")
+    subparser.add_argument("--checkpoints-dir", type=str, default=None)
+    subparser.add_argument("--save-checkpoints", action="store_true")
+    subparser.add_argument("--json", action="store_true")
+
+
 def _add_common_train_args(subparser: argparse.ArgumentParser) -> None:
     """Register shared training, checkpointing, and evolution CLI arguments."""
     subparser.add_argument("--config", type=str, default="configs/cpu_small.yaml")
@@ -409,6 +524,42 @@ def build_parser() -> argparse.ArgumentParser:
     ckpt_p.add_argument("--checkpoint", type=str, default=None)
     ckpt_p.add_argument("--json", action="store_true")
     ckpt_p.set_defaults(handler=_handle_inspect_ckpt)
+
+    # benchmark
+    bench_p = subparsers.add_parser(
+        "benchmark", help="Run multi-seed model benchmark suite and export CSV/JSON tables."
+    )
+    _add_suite_runner_args(bench_p)
+    bench_p.add_argument(
+        "--models",
+        nargs="+",
+        default=list(DEFAULT_BENCHMARK_MODELS),
+        choices=list(DEFAULT_BENCHMARK_MODELS),
+    )
+    bench_p.set_defaults(handler=_handle_benchmark)
+
+    # ablate
+    ablate_p = subparsers.add_parser(
+        "ablate", help="Run multi-seed ablation suite against vera_full."
+    )
+    _add_suite_runner_args(ablate_p)
+    ablate_p.add_argument(
+        "--ablations",
+        nargs="+",
+        default=list(DEFAULT_ABLATIONS),
+        choices=list(DEFAULT_ABLATIONS),
+    )
+    ablate_p.set_defaults(handler=_handle_ablate)
+
+    # visualize
+    vis_p = subparsers.add_parser(
+        "visualize", help="Generate publication-ready Matplotlib figures from summary JSONs."
+    )
+    vis_p.add_argument("--inputs", nargs="+", required=True, help="Summary JSON file paths.")
+    vis_p.add_argument("--output-dir", type=str, default="results/figures")
+    vis_p.add_argument("--dpi", type=int, default=300)
+    vis_p.add_argument("--json", action="store_true")
+    vis_p.set_defaults(handler=_handle_visualize)
 
     return parser
 
