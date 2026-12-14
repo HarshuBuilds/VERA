@@ -252,6 +252,65 @@ class TaskLossAdapter:
         per_sample = F.cross_entropy(logits, safe_targets, reduction="none")
         return (per_sample * mask).sum() / mask.sum().clamp(min=1.0)
 
+    def compute_per_sample_loss(
+        self,
+        logits: Tensor,
+        batch: TaskBatch,
+    ) -> Tensor:
+        """Compute per-sample loss tensor of shape `(B,)` respecting `batch.task_mode` and masks."""
+        targets = batch.targets
+        target_mask = batch.target_mask
+        if batch.task_mode in (TaskMode.SEQ2SEQ, TaskMode.GRID2GRID):
+            if logits.ndim != 3:
+                raise ValueError(
+                    f"Expected 3D logits (B, L, C) for sequence/grid task, got {tuple(logits.shape)}"
+                )
+            b, l, c = logits.shape
+            if targets.is_floating_point():
+                target_t = targets.unsqueeze(-1) if (targets.ndim == 2 and c == 1) else targets
+                per_pos = F.mse_loss(logits, target_t, reduction="none").mean(dim=-1)
+                mask = _normalize_mask(target_mask, per_pos)
+                return (per_pos * mask).sum(dim=-1) / mask.sum(dim=-1).clamp(min=1.0)
+            mask = _normalize_mask(target_mask, targets)
+            safe_targets = torch.where(
+                mask > 0.5,
+                targets.to(torch.long),
+                torch.zeros_like(targets, dtype=torch.long),
+            )
+            per_pos = F.cross_entropy(
+                logits.reshape(b * l, c),
+                safe_targets.reshape(b * l),
+                reduction="none",
+            ).reshape(b, l)
+            return (per_pos * mask).sum(dim=-1) / mask.sum(dim=-1).clamp(min=1.0)
+
+        if batch.task_mode in (TaskMode.SEQ_CLS, TaskMode.TABULAR):
+            if logits.ndim == 3 and logits.shape[1] == 1:
+                logits = logits.squeeze(1)
+            if logits.ndim != 2:
+                raise ValueError(
+                    f"Expected 2D logits (B, C) for seq_cls/tabular task, got {tuple(logits.shape)}"
+                )
+            if targets.is_floating_point():
+                target_t = (
+                    targets.unsqueeze(-1) if (targets.ndim == 1 and logits.shape[-1] == 1) else targets
+                )
+                per_sample = F.mse_loss(logits, target_t, reduction="none")
+                if per_sample.ndim > 1:
+                    per_sample = per_sample.mean(dim=-1)
+                mask = _normalize_mask(target_mask, per_sample)
+                return per_sample * mask
+            mask = _normalize_mask(target_mask, targets)
+            safe_targets = torch.where(
+                mask > 0.5,
+                targets.to(torch.long),
+                torch.zeros_like(targets, dtype=torch.long),
+            )
+            per_sample = F.cross_entropy(logits, safe_targets, reduction="none")
+            return per_sample * mask
+
+        raise ValueError(f"Unsupported task_mode: {batch.task_mode}")
+
     def compute_metrics(
         self,
         logits: Tensor,
@@ -298,10 +357,68 @@ class TaskLossAdapter:
         return metrics
 
 
+def ponder_kl_loss(
+    step_distribution: Tensor,
+    prior_lambda: float = 0.30,
+    eps: float = 1e-8,
+) -> Tensor:
+    """Compute batch-mean KL(p || p_G(prior_lambda)) over truncated geometric prior."""
+    if not (0.0 < prior_lambda < 1.0):
+        raise ValueError(f"prior_lambda must be in (0, 1), got {prior_lambda}")
+    t_steps = int(step_distribution.shape[-1])
+    if t_steps <= 1:
+        return step_distribution.sum() * 0.0
+
+    steps = torch.arange(
+        t_steps, device=step_distribution.device, dtype=step_distribution.dtype
+    )
+    raw_prior = float(prior_lambda) * ((1.0 - float(prior_lambda)) ** steps)
+    prior = raw_prior / raw_prior.sum().clamp(min=eps)
+
+    p_safe = step_distribution.clamp(min=0.0)
+    kl = (
+        p_safe * (torch.log(p_safe + eps) - torch.log(prior.unsqueeze(0) + eps))
+    ).sum(dim=-1)
+    return kl.mean().clamp(min=0.0)
+
+
+def compute_ponder_task_loss(
+    loss_adapter: TaskLossAdapter,
+    output: Any,
+    batch: TaskBatch,
+    prior_lambda: float = 0.30,
+    ponder_beta: float = 0.01,
+) -> Tensor:
+    """Compute PonderNet objective: E_{t~p}[L_task(y_t, y)] + beta * KL(p || p_G)."""
+    logits = output["logits"] if isinstance(output, dict) else output.logits
+    all_step_logits = (
+        output["all_step_logits"]
+        if isinstance(output, dict)
+        else getattr(output, "all_step_logits", None)
+    )
+    step_dist = (
+        output["step_distribution"]
+        if isinstance(output, dict)
+        else getattr(output, "step_distribution", None)
+    )
+    if step_dist is None or not all_step_logits or len(all_step_logits) <= 1:
+        return loss_adapter.compute_loss(logits, batch)
+
+    step_losses = torch.stack(
+        [loss_adapter.compute_per_sample_loss(lg, batch) for lg in all_step_logits],
+        dim=-1,
+    )
+    expected_task_loss = (step_dist * step_losses).sum(dim=-1).mean()
+    kl = ponder_kl_loss(step_dist, prior_lambda=prior_lambda)
+    return expected_task_loss + float(ponder_beta) * kl
+
+
 __all__ = [
     "TaskLossAdapter",
     "compute_binary_f1",
     "compute_exact_match",
     "compute_macro_f1",
+    "compute_ponder_task_loss",
     "compute_token_accuracy",
+    "ponder_kl_loss",
 ]
