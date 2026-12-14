@@ -471,10 +471,11 @@ class SelfEvolutionController:
         val_loader: Any,
         loss_adapter: TaskLossAdapter,
         device: str | torch.device,
-    ) -> tuple[float, list[Tensor], int]:
+    ) -> tuple[float, list[Tensor], int, float]:
         was_training = model.training
         model.eval()
         total_loss = 0.0
+        total_steps = 0.0
         total_samples = 0
         sample_residuals: list[Tensor] = []
         last_tokens = 16
@@ -486,6 +487,7 @@ class SelfEvolutionController:
                 out = model(batch)
                 logits = out["logits"] if isinstance(out, dict) else out.logits
                 residuals = out["state_residuals"] if isinstance(out, dict) else out.state_residuals
+                steps_taken = out["steps_taken"] if isinstance(out, dict) else out.steps_taken
                 if not torch.isfinite(logits).all():
                     has_nonfinite = True
                     break
@@ -495,6 +497,7 @@ class SelfEvolutionController:
                     break
                 bs = batch.batch_size
                 total_loss += float(loss.item()) * bs
+                total_steps += float(steps_taken.float().sum().item())
                 total_samples += bs
                 last_tokens = int(batch.inputs.shape[0] * batch.inputs.shape[1])
                 if not sample_residuals and residuals:
@@ -504,8 +507,13 @@ class SelfEvolutionController:
             model.train()
 
         if has_nonfinite or total_samples == 0:
-            return float("inf"), sample_residuals, last_tokens
-        return total_loss / total_samples, sample_residuals, last_tokens
+            return float("inf"), sample_residuals, last_tokens, float(getattr(model, "t_steps", 1))
+        return (
+            total_loss / total_samples,
+            sample_residuals,
+            last_tokens,
+            total_steps / total_samples,
+        )
 
     def _run_probe_pass(
         self,
@@ -837,9 +845,10 @@ class SelfEvolutionController:
         train_loader: Any,
         loss_adapter: TaskLossAdapter,
         device: str | torch.device,
+        steps_override: int | None = None,
     ) -> tuple[bool, float]:
         """Fine-tune candidate briefly (`trial_steps`) with NaN/Inf and grad-norm checks."""
-        steps_target = max(1, int(self.evo_cfg.trial_steps))
+        steps_target = max(1, int(steps_override if steps_override is not None else self.evo_cfg.trial_steps))
         grad_clip = float(self.config.training.grad_clip_norm)
         model.train()
 
@@ -899,12 +908,13 @@ class SelfEvolutionController:
         base_weights = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         base_opt_snap = self.preserver.snapshot(model, optimizer)
 
-        base_val_loss, base_residuals, base_tokens = self._evaluate_validation(
+        base_val_loss, base_residuals, base_tokens, base_mean_steps = self._evaluate_validation(
             model, val_loader, adapter, device
         )
         base_score = self.scorer.score(
             model,
             val_loss=base_val_loss,
+            eval_steps=base_mean_steps,
             batch_tokens=base_tokens,
             state_residuals=base_residuals,
         )
@@ -936,21 +946,29 @@ class SelfEvolutionController:
             adapted_opt = self.preserver.remap_snapshot(base_opt_snap, mutation, model=model)
             self.preserver.apply_to_optimizer(model, optimizer, adapted_opt)
 
+            # v0.3.0 finding: give zero-init add_node candidates 2x trial_steps to leave w_out=0.
+            trial_budget = (
+                2 * max(1, int(self.evo_cfg.trial_steps))
+                if op_name == "add_node"
+                else None
+            )
             has_nonfinite, max_grad = self._run_trial_steps(
-                model, optimizer, train_loader, adapter, device
+                model, optimizer, train_loader, adapter, device, steps_override=trial_budget
             )
             if has_nonfinite:
                 cand_val_loss = float("inf")
                 cand_residuals: list[Tensor] = []
                 cand_tokens = base_tokens
+                cand_mean_steps = base_mean_steps
             else:
-                cand_val_loss, cand_residuals, cand_tokens = self._evaluate_validation(
+                cand_val_loss, cand_residuals, cand_tokens, cand_mean_steps = self._evaluate_validation(
                     model, val_loader, adapter, device
                 )
 
             cand_score = self.scorer.score(
                 model,
                 val_loss=cand_val_loss,
+                eval_steps=cand_mean_steps,
                 batch_tokens=cand_tokens,
                 state_residuals=cand_residuals,
                 grad_norm=max_grad,
