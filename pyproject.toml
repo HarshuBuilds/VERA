@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vera"
-version = "0.4.0"
+version = "1.0.0"
 description = "VERA: Variable-structure Evolving Recursive Architecture — CPU-first neural network research framework"
 readme = "README.md"
 requires-python = ">=3.11"
