@@ -40,6 +40,6 @@ htmlcov/
 Thumbs.db
 
 # Large binary checkpoints (keep small reference/summary artifacts tracked selectively)
-checkpoints/*.pt
-checkpoints/*.pth
+checkpoints/**/*.pt
+checkpoints/**/*.pth
 !checkpoints/.gitkeep
