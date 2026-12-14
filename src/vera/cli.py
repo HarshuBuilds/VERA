@@ -13,12 +13,14 @@ from vera import __version__
 from vera.data.base import TaskSpec
 from vera.data.tasks import TASK_REGISTRY, build_task_dataloaders, get_task_spec
 from vera.evaluation.evaluator import Evaluator
+from vera.evolution.controller import SelfEvolutionController
+from vera.evolution.metrics import ContributionTracker
 from vera.models.baselines import MLPBaseline, StaticRecursiveModel, UnrolledResNet
 from vera.models.vera_model import VERAModel
 from vera.training.checkpoint import inspect_checkpoint, load_checkpoint
 from vera.training.trainer import TrainConfig, Trainer
 from vera.utils.config import VERAConfig, load_config
-from vera.utils.profiling import configure_cpu_threads
+from vera.utils.profiling import configure_cpu_threads, count_active_params
 from vera.utils.seed import set_seed
 
 MODEL_FACTORIES: dict[str, Callable[[TaskSpec, VERAConfig], nn.Module]] = {
@@ -37,11 +39,38 @@ def _build_model(model_name: str, task_spec: TaskSpec, config: VERAConfig) -> nn
     return MODEL_FACTORIES[model_name](task_spec, config)
 
 
-def _handle_train(args: argparse.Namespace) -> int:
+def _build_evolution_components(
+    cfg: VERAConfig,
+    model: nn.Module,
+    enable_evolve: bool,
+) -> tuple[SelfEvolutionController | None, ContributionTracker | None]:
+    if not enable_evolve:
+        return None, None
+    if not hasattr(model, "graph"):
+        raise ValueError(
+            "Self-evolution requires `--model vera` (VERAModel with a ComputationalGraph)."
+        )
+    cfg.evolution.enabled = True
+    tracker = ContributionTracker(utility_weights=cfg.evolution.utility_weights)
+    controller = SelfEvolutionController(cfg)
+    return controller, tracker
+
+
+def _run_train_or_evolve(args: argparse.Namespace, *, force_evolve: bool = False) -> int:
     cfg = load_config(args.config)
     seed = int(args.seed) if args.seed is not None else int(cfg.project.seed)
     set_seed(seed)
     configure_cpu_threads(cfg.runtime.num_threads, cfg.runtime.interop_threads)
+
+    if getattr(args, "warmup_epochs", None) is not None:
+        cfg.evolution.warmup_epochs = int(args.warmup_epochs)
+    if getattr(args, "interval_epochs", None) is not None:
+        cfg.evolution.interval_epochs = int(args.interval_epochs)
+    if getattr(args, "trial_steps", None) is not None:
+        cfg.evolution.trial_steps = int(args.trial_steps)
+
+    model_name = "vera" if force_evolve else str(args.model)
+    enable_evolve = force_evolve or bool(getattr(args, "evolve", False))
 
     task_spec = get_task_spec(args.task, profile=cfg.project.profile)
     loaders = build_task_dataloaders(
@@ -50,7 +79,10 @@ def _handle_train(args: argparse.Namespace) -> int:
         seed=seed,
         ood=False,
     )
-    model = _build_model(args.model, task_spec, cfg)
+    model = _build_model(model_name, task_spec, cfg)
+    evolution_controller, contribution_tracker = _build_evolution_components(
+        cfg, model, enable_evolve
+    )
 
     overrides: dict[str, Any] = {"seed": seed}
     if args.epochs is not None:
@@ -65,7 +97,14 @@ def _handle_train(args: argparse.Namespace) -> int:
         overrides["experiments_dir"] = str(args.experiments_dir)
 
     train_cfg = TrainConfig.from_vera_config(cfg, **overrides)
-    trainer = Trainer(model=model, task_spec=task_spec, config=cfg, train_config=train_cfg)
+    trainer = Trainer(
+        model=model,
+        task_spec=task_spec,
+        config=cfg,
+        train_config=train_cfg,
+        evolution_controller=evolution_controller,
+        contribution_tracker=contribution_tracker,
+    )
     train_metrics = trainer.fit(
         train_loader=loaders["train"],
         val_loader=loaders["val"],
@@ -85,16 +124,36 @@ def _handle_train(args: argparse.Namespace) -> int:
         )
         test_report_dict = test_report.to_dict()
 
-    output_payload = {
+    graph_obj = getattr(model, "graph", None)
+    node_count = len(graph_obj.nodes) if graph_obj is not None and hasattr(graph_obj, "nodes") else None
+    edge_count = (
+        len(graph_obj.edge_weights)
+        if graph_obj is not None and hasattr(graph_obj, "edge_weights")
+        else None
+    )
+    evo_events = list(train_metrics.evolution_history or [])
+    accepted_mutations = sum(1 for ev in evo_events if ev.get("accepted"))
+    rejected_mutations = len(evo_events) - accepted_mutations
+    active_params = count_active_params(model)
+
+    output_payload: dict[str, Any] = {
         "task": args.task,
-        "model": args.model,
+        "model": model_name,
         "seed": seed,
+        "evolve_enabled": enable_evolve,
         "best_epoch": train_metrics.best_epoch,
         "best_val_loss": train_metrics.best_val_loss,
         "best_val_metric": train_metrics.best_val_metric,
         "best_checkpoint_path": train_metrics.best_checkpoint_path,
         "last_checkpoint_path": train_metrics.last_checkpoint_path,
         "metrics_json_path": train_metrics.metrics_json_path,
+        "evolution_log_path": train_metrics.evolution_log_path,
+        "active_params": active_params,
+        "node_count": node_count,
+        "edge_count": edge_count,
+        "evolution_cycles": len(evo_events),
+        "accepted_mutations": accepted_mutations,
+        "rejected_mutations": rejected_mutations,
         "total_time_s": train_metrics.total_time_s,
         "peak_rss_mb": train_metrics.peak_rss_mb,
         "test_report": test_report_dict,
@@ -104,10 +163,17 @@ def _handle_train(args: argparse.Namespace) -> int:
         print(json.dumps(output_payload, indent=2))
     else:
         print(
-            f"[VERA train] task={args.task} model={args.model} seed={seed} "
+            f"[VERA train] task={args.task} model={model_name} seed={seed} "
             f"best_epoch={train_metrics.best_epoch} best_val_loss={train_metrics.best_val_loss:.4f} "
             f"best_val_metric={train_metrics.best_val_metric:.4f} time={train_metrics.total_time_s:.2f}s"
         )
+        if enable_evolve:
+            print(
+                f"[VERA evolve] task={args.task} nodes={node_count} edges={edge_count} "
+                f"params={active_params} cycles={len(evo_events)} "
+                f"accepted={accepted_mutations} rejected={rejected_mutations} "
+                f"log={train_metrics.evolution_log_path}"
+            )
         if test_report_dict is not None:
             print(
                 f"[VERA test] {test_report_dict['primary_metric_name']}="
@@ -117,6 +183,14 @@ def _handle_train(args: argparse.Namespace) -> int:
                 f"params={test_report_dict['active_params']}"
             )
     return 0
+
+
+def _handle_train(args: argparse.Namespace) -> int:
+    return _run_train_or_evolve(args, force_evolve=False)
+
+
+def _handle_evolve(args: argparse.Namespace) -> int:
+    return _run_train_or_evolve(args, force_evolve=True)
 
 
 def _handle_eval(args: argparse.Namespace) -> int:
@@ -186,6 +260,26 @@ def _handle_inspect_ckpt(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_common_train_args(subparser: argparse.ArgumentParser) -> None:
+    """Register shared training, checkpointing, and evolution CLI arguments."""
+    subparser.add_argument("--config", type=str, default="configs/cpu_small.yaml")
+    subparser.add_argument(
+        "--task", type=str, required=True, choices=sorted(TASK_REGISTRY.keys())
+    )
+    subparser.add_argument("--epochs", type=int, default=None)
+    subparser.add_argument("--seed", type=int, default=None)
+    subparser.add_argument("--lr", type=float, default=None)
+    subparser.add_argument("--warmup-epochs", type=int, default=None)
+    subparser.add_argument("--interval-epochs", type=int, default=None)
+    subparser.add_argument("--trial-steps", type=int, default=None)
+    subparser.add_argument("--run-name", type=str, default=None)
+    subparser.add_argument("--checkpoints-dir", type=str, default=None)
+    subparser.add_argument("--experiments-dir", type=str, default=None)
+    subparser.add_argument("--resume", type=str, default=None)
+    subparser.add_argument("--no-eval-test", action="store_true")
+    subparser.add_argument("--json", action="store_true")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the top-level CLI parser with extensible subcommand hooks."""
     parser = argparse.ArgumentParser(
@@ -198,24 +292,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     # train
     train_p = subparsers.add_parser("train", help="Train a VERA or baseline model on a task.")
-    train_p.add_argument("--config", type=str, default="configs/cpu_small.yaml")
-    train_p.add_argument("--task", type=str, required=True, choices=sorted(TASK_REGISTRY.keys()))
+    _add_common_train_args(train_p)
     train_p.add_argument(
         "--model",
         type=str,
         default="static_recursive",
         choices=sorted(MODEL_FACTORIES.keys()),
     )
-    train_p.add_argument("--epochs", type=int, default=None)
-    train_p.add_argument("--seed", type=int, default=None)
-    train_p.add_argument("--lr", type=float, default=None)
-    train_p.add_argument("--run-name", type=str, default=None)
-    train_p.add_argument("--checkpoints-dir", type=str, default=None)
-    train_p.add_argument("--experiments-dir", type=str, default=None)
-    train_p.add_argument("--resume", type=str, default=None)
-    train_p.add_argument("--no-eval-test", action="store_true")
-    train_p.add_argument("--json", action="store_true")
+    train_p.add_argument(
+        "--evolve",
+        action="store_true",
+        help="Enable self-evolution (requires --model vera).",
+    )
     train_p.set_defaults(handler=_handle_train)
+
+    # evolve
+    evolve_p = subparsers.add_parser(
+        "evolve",
+        help="Train VERAModel with ContributionTracker and SelfEvolutionController.",
+    )
+    _add_common_train_args(evolve_p)
+    evolve_p.set_defaults(handler=_handle_evolve)
 
     # eval
     eval_p = subparsers.add_parser("eval", help="Evaluate a saved checkpoint.")
