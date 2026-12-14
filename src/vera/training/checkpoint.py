@@ -49,6 +49,10 @@ def _extract_topology(model: nn.Module, topology: dict[str, Any] | None = None) 
     """Extract serialized graph topology if provided or exposed by the model (Phase 2 hook)."""
     if topology is not None:
         return topology
+    graph_attr = getattr(model, "graph", None)
+    graph_attr_hook = getattr(graph_attr, "serialize_topology", None) if graph_attr is not None else None
+    if callable(graph_attr_hook):
+        return graph_attr_hook()
     hook = getattr(model, "serialize_topology", None)
     if callable(hook):
         return hook()
@@ -156,6 +160,15 @@ def _instantiate_model_from_payload(
             num_blocks=mk.get("num_blocks"),
             hidden_dim=mk.get("hidden_dim"),
         )
+    if model_type == "VERAModel":
+        from vera.models.vera_model import VERAModel
+
+        return VERAModel.from_task_spec(
+            task_spec,
+            config,
+            topology=payload.get("topology"),
+            t_steps=mk.get("t_steps"),
+        )
     raise ValueError(
         f"Cannot automatically instantiate model_type={model_type!r}; "
         "pass `model` or `model_builder` to load_checkpoint()."
@@ -237,6 +250,7 @@ def load_checkpoint(
     task_spec = TaskSpec.from_dict(payload["task_spec"])
     topology = payload.get("topology")
 
+    model_provided = model is not None
     if model is None:
         if model_builder is not None:
             model = model_builder(payload, task_spec, config)
@@ -244,7 +258,7 @@ def load_checkpoint(
             model = _instantiate_model_from_payload(payload, task_spec, config)
 
     # Phase 2 hook: rebuild dynamic ComputationalGraph before loading weights.
-    if topology is not None:
+    if topology is not None and (model_provided or model_builder is not None):
         load_topo = getattr(model, "load_topology", None)
         if callable(load_topo):
             load_topo(topology)
