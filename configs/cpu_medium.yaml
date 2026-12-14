@@ -1,0 +1,107 @@
+# VERA CPU-Medium Configuration
+# Primary research & benchmark configuration for consumer 4-core CPU (8 GB RAM).
+# Target budget: hidden_dim=96, active params 40k-150k (hard cap 250k), nodes 4-16, T in [2, 8].
+
+project:
+  name: vera
+  profile: cpu_medium
+  seed: 42
+
+runtime:
+  device: cpu
+  dtype: float32
+  num_threads: 4
+  interop_threads: 1
+  num_workers: 0
+
+model:
+  hidden_dim: 96
+  damping: 0.5
+  max_step_embed: 64
+  pos_encoding: sinusoidal
+  graph:
+    init_nodes: 6
+    min_nodes: 4
+    max_nodes: 16
+    default_rank: 32
+    max_rank: 96
+    init_node_types:
+      - low_rank_ffn
+      - token_conv_mix
+      - global_ctx_mix
+      - glu_mlp
+      - low_rank_ffn
+      - global_ctx_mix
+    allowed_node_types:
+      - low_rank_ffn
+      - glu_mlp
+      - token_conv_mix
+      - global_ctx_mix
+  budget:
+    min_active_params: 10000
+    target_active_params: 100000
+    max_params: 250000
+
+computation:
+  halting_mode: hybrid
+  t_min: 2
+  t_max: 8
+  ood_t_max: 24
+  eps_state: 0.015
+  eps_out: 0.008
+  patience: 2
+  ponder_prior_lambda: 0.25
+  ponder_beta: 0.01
+  ponder_cdf_threshold: 0.90
+  confidence_threshold: 0.85
+
+evolution:
+  enabled: true
+  warmup_epochs: 5
+  interval_epochs: 3
+  plateau_patience: 3
+  plateau_min_delta: 0.004
+  num_candidates: 3
+  trial_steps: 40
+  accept_delta: 0.002
+  simplify_loss_tol: 0.002
+  grace_period_cycles: 2
+  cooldown_cycles: 2
+  rank_step: 16
+  prune_utility_threshold: 0.15
+  dormant_energy_threshold: 0.02
+  edge_prune_weight_threshold: 0.05
+  ablation_probe_batches: 6
+  score_weights:
+    lambda_param: 0.02
+    mu_compute: 0.02
+    nu_instability: 0.10
+  utility_weights:
+    activity: 0.15
+    grad_saliency: 0.35
+    ablation_delta: 0.35
+    out_weight: 0.15
+  instability:
+    div_ratio_threshold: 2.5
+    grad_norm_threshold: 5.0
+
+training:
+  batch_size: 32
+  epochs: 30
+  optimizer: adamw
+  lr: 0.0015
+  weight_decay: 0.01
+  grad_clip_norm: 1.0
+  lr_scheduler: cosine
+  eval_interval: 1
+
+data:
+  train_samples: 5000
+  val_samples: 1000
+  test_samples: 1000
+  ood_test_samples: 1000
+
+paths:
+  checkpoints_dir: checkpoints
+  experiments_dir: experiments
+  results_dir: results
