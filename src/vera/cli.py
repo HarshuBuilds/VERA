@@ -10,6 +10,7 @@ from typing import Any, Callable, Sequence
 import torch.nn as nn
 
 from vera import __version__
+from vera.computation.halting import HaltingMode
 from vera.data.base import TaskSpec
 from vera.data.tasks import TASK_REGISTRY, build_task_dataloaders, get_task_spec
 from vera.evaluation.evaluator import Evaluator
@@ -23,20 +24,39 @@ from vera.utils.config import VERAConfig, load_config
 from vera.utils.profiling import configure_cpu_threads, count_active_params
 from vera.utils.seed import set_seed
 
-MODEL_FACTORIES: dict[str, Callable[[TaskSpec, VERAConfig], nn.Module]] = {
-    "vera": lambda spec, cfg: VERAModel.from_task_spec(spec, cfg),
-    "static_recursive": lambda spec, cfg: StaticRecursiveModel.from_task_spec(spec, cfg),
-    "mlp": lambda spec, cfg: MLPBaseline.from_task_spec(spec, cfg),
-    "unrolled_resnet": lambda spec, cfg: UnrolledResNet.from_task_spec(spec, cfg),
+HALTING_MODE_CHOICES: tuple[str, ...] = tuple(m.value for m in HaltingMode)
+
+MODEL_FACTORIES: dict[str, Callable[..., nn.Module]] = {
+    "vera": lambda spec, cfg, halting_mode=None, t_steps=None: VERAModel.from_task_spec(
+        spec, cfg, t_steps=t_steps, halting_mode=halting_mode
+    ),
+    "static_recursive": lambda spec, cfg, halting_mode=None, t_steps=None: StaticRecursiveModel.from_task_spec(
+        spec, cfg, t_steps=t_steps
+    ),
+    "mlp": lambda spec, cfg, halting_mode=None, t_steps=None: MLPBaseline.from_task_spec(spec, cfg),
+    "unrolled_resnet": lambda spec, cfg, halting_mode=None, t_steps=None: UnrolledResNet.from_task_spec(
+        spec, cfg
+    ),
 }
 
 
-def _build_model(model_name: str, task_spec: TaskSpec, config: VERAConfig) -> nn.Module:
+def _build_model(
+    model_name: str,
+    task_spec: TaskSpec,
+    config: VERAConfig,
+    *,
+    halting_mode: str | None = None,
+    t_steps: int | None = None,
+) -> nn.Module:
     if model_name not in MODEL_FACTORIES:
         raise ValueError(
             f"Unknown model {model_name!r}; expected one of {sorted(MODEL_FACTORIES)}"
         )
-    return MODEL_FACTORIES[model_name](task_spec, config)
+    if halting_mode is not None and model_name != "vera":
+        raise ValueError("`--halting-mode` is only supported when `--model vera`.")
+    return MODEL_FACTORIES[model_name](
+        task_spec, config, halting_mode=halting_mode, t_steps=t_steps
+    )
 
 
 def _build_evolution_components(
@@ -69,8 +89,17 @@ def _run_train_or_evolve(args: argparse.Namespace, *, force_evolve: bool = False
     if getattr(args, "trial_steps", None) is not None:
         cfg.evolution.trial_steps = int(args.trial_steps)
 
+    if getattr(args, "t_max", None) is not None:
+        cfg.computation.t_max = int(args.t_max)
+        if cfg.computation.t_max < cfg.computation.t_min:
+            cfg.computation.t_min = cfg.computation.t_max
+    if getattr(args, "halting_mode", None) is not None:
+        cfg.computation.halting_mode = str(args.halting_mode)
+
     model_name = "vera" if force_evolve else str(args.model)
     enable_evolve = force_evolve or bool(getattr(args, "evolve", False))
+    halting_mode_arg = getattr(args, "halting_mode", None)
+    t_max_arg = getattr(args, "t_max", None)
 
     task_spec = get_task_spec(args.task, profile=cfg.project.profile)
     loaders = build_task_dataloaders(
@@ -79,7 +108,13 @@ def _run_train_or_evolve(args: argparse.Namespace, *, force_evolve: bool = False
         seed=seed,
         ood=False,
     )
-    model = _build_model(model_name, task_spec, cfg)
+    model = _build_model(
+        model_name,
+        task_spec,
+        cfg,
+        halting_mode=halting_mode_arg,
+        t_steps=t_max_arg,
+    )
     evolution_controller, contribution_tracker = _build_evolution_components(
         cfg, model, enable_evolve
     )
@@ -95,6 +130,8 @@ def _run_train_or_evolve(args: argparse.Namespace, *, force_evolve: bool = False
         overrides["checkpoints_dir"] = str(args.checkpoints_dir)
     if args.experiments_dir is not None:
         overrides["experiments_dir"] = str(args.experiments_dir)
+    if halting_mode_arg is not None:
+        overrides["eval_halting_mode"] = str(halting_mode_arg)
 
     train_cfg = TrainConfig.from_vera_config(cfg, **overrides)
     trainer = Trainer(
@@ -121,6 +158,8 @@ def _run_train_or_evolve(args: argparse.Namespace, *, force_evolve: bool = False
             task_spec=task_spec,
             split="test",
             device=train_cfg.device,
+            t_max_override=t_max_arg,
+            halting_mode=halting_mode_arg,
         )
         test_report_dict = test_report.to_dict()
 
@@ -141,6 +180,17 @@ def _run_train_or_evolve(args: argparse.Namespace, *, force_evolve: bool = False
         "model": model_name,
         "seed": seed,
         "evolve_enabled": enable_evolve,
+        "halting_mode": halting_mode_arg or (model.halting_mode.value if hasattr(model, "halting_mode") else "fixed"),
+        "mean_steps": (
+            test_report_dict["mean_steps"]
+            if test_report_dict is not None
+            else (train_metrics.mean_steps[-1] if train_metrics.mean_steps else None)
+        ),
+        "compute_savings_vs_tmax": (
+            test_report_dict["compute_savings_vs_tmax"]
+            if test_report_dict is not None
+            else None
+        ),
         "best_epoch": train_metrics.best_epoch,
         "best_val_loss": train_metrics.best_val_loss,
         "best_val_metric": train_metrics.best_val_metric,
@@ -179,6 +229,8 @@ def _run_train_or_evolve(args: argparse.Namespace, *, force_evolve: bool = False
                 f"[VERA test] {test_report_dict['primary_metric_name']}="
                 f"{test_report_dict['primary_metric']:.4f} "
                 f"exact_match={test_report_dict['exact_match']:.4f} "
+                f"mean_steps={test_report_dict['mean_steps']:.2f} "
+                f"compute_savings={test_report_dict['compute_savings_vs_tmax']:.2%} "
                 f"latency_ms={test_report_dict['latency_ms_per_sample']:.3f} "
                 f"params={test_report_dict['active_params']}"
             )
@@ -220,6 +272,7 @@ def _handle_eval(args: argparse.Namespace) -> int:
         split=args.split,
         device=cfg.runtime.device,
         t_max_override=args.t_max,
+        halting_mode=getattr(args, "halting_mode", None),
     )
     report_dict = report.to_dict()
 
@@ -230,6 +283,7 @@ def _handle_eval(args: argparse.Namespace) -> int:
             f"[VERA eval] task={report.task_name} split={report.split} "
             f"loss={report.loss:.4f} {report.primary_metric_name}={report.primary_metric:.4f} "
             f"exact_match={report.exact_match:.4f} mean_steps={report.mean_steps:.2f} "
+            f"compute_savings={report.compute_savings_vs_tmax:.2%} "
             f"latency_ms={report.latency_ms_per_sample:.3f} params={report.active_params}"
         )
     return 0
@@ -269,6 +323,19 @@ def _add_common_train_args(subparser: argparse.ArgumentParser) -> None:
     subparser.add_argument("--epochs", type=int, default=None)
     subparser.add_argument("--seed", type=int, default=None)
     subparser.add_argument("--lr", type=float, default=None)
+    subparser.add_argument(
+        "--halting-mode",
+        type=str,
+        default=None,
+        choices=list(HALTING_MODE_CHOICES),
+        help="Adaptive halting policy (for VERAModel).",
+    )
+    subparser.add_argument(
+        "--t-max",
+        type=int,
+        default=None,
+        help="Override maximum recursion depth T_max.",
+    )
     subparser.add_argument("--warmup-epochs", type=int, default=None)
     subparser.add_argument("--interval-epochs", type=int, default=None)
     subparser.add_argument("--trial-steps", type=int, default=None)
@@ -323,6 +390,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--split", type=str, default="test", choices=["val", "test", "ood_test"]
     )
     eval_p.add_argument("--t-max", type=int, default=None)
+    eval_p.add_argument(
+        "--halting-mode",
+        type=str,
+        default=None,
+        choices=list(HALTING_MODE_CHOICES),
+        help="Override halting policy at evaluation time.",
+    )
     eval_p.add_argument("--seed", type=int, default=None)
     eval_p.add_argument("--json", action="store_true")
     eval_p.set_defaults(handler=_handle_eval)
