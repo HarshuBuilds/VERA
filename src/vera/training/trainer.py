@@ -18,10 +18,12 @@ from vera.data.base import TaskSpec
 from vera.training.checkpoint import load_checkpoint, save_checkpoint
 from vera.training.losses import TaskLossAdapter
 from vera.utils.config import VERAConfig
-from vera.utils.profiling import configure_cpu_threads, get_rss_mb
+from vera.utils.profiling import configure_cpu_threads, count_active_params, get_rss_mb
 
 if TYPE_CHECKING:
     from vera.evaluation.evaluator import EvalReport, Evaluator
+    from vera.evolution.controller import SelfEvolutionController
+    from vera.evolution.metrics import ContributionTracker
 
 
 @dataclass
@@ -80,12 +82,16 @@ class TrainMetrics:
     lr: list[float] = field(default_factory=list)
     epoch_time_s: list[float] = field(default_factory=list)
     rss_mb: list[float] = field(default_factory=list)
+    node_count: list[int] = field(default_factory=list)
+    active_params: list[int] = field(default_factory=list)
+    evolution_history: list[dict[str, Any]] = field(default_factory=list)
     best_epoch: int = 0
     best_val_loss: float = float("inf")
     best_val_metric: float = 0.0
     best_checkpoint_path: str | None = None
     last_checkpoint_path: str | None = None
     metrics_json_path: str | None = None
+    evolution_log_path: str | None = None
     total_time_s: float = 0.0
     peak_rss_mb: float = 0.0
 
@@ -116,7 +122,9 @@ class Trainer:
         scheduler: Any = None,
         loss_adapter: TaskLossAdapter | None = None,
         evaluator: Evaluator | None = None,
-        evolution_controller: Any = None,
+        evolution_controller: SelfEvolutionController | None = None,
+        contribution_tracker: ContributionTracker | None = None,
+        track_every_n_batches: int = 4,
     ) -> None:
         if isinstance(config, TrainConfig):
             self.vera_config = VERAConfig()
@@ -148,6 +156,8 @@ class Trainer:
             )
         self.evaluator = evaluator
         self.evolution_controller = evolution_controller
+        self.contribution_tracker = contribution_tracker
+        self.track_every_n_batches = max(1, int(track_every_n_batches))
 
         self._custom_optimizer = optimizer is not None
         self._custom_scheduler = scheduler is not None
@@ -188,11 +198,20 @@ class Trainer:
         loss_sum = 0.0
         metric_sum = 0.0
 
-        for batch in train_loader:
+        has_graph = hasattr(self.model, "graph")
+        for batch_idx, batch in enumerate(train_loader):
             batch = batch.to(self.device) if hasattr(batch, "to") else batch
             self.optimizer.zero_grad(set_to_none=True)
 
-            output = self.model(batch)
+            should_track = (
+                self.contribution_tracker is not None
+                and has_graph
+                and (batch_idx % self.track_every_n_batches == 0)
+            )
+            if should_track:
+                output = self.model(batch, record_hooks=True)
+            else:
+                output = self.model(batch)
             logits = output["logits"] if isinstance(output, dict) else output.logits
             loss = self.loss_adapter.compute_loss(logits, batch)
 
@@ -202,6 +221,12 @@ class Trainer:
                 )
 
             loss.backward()
+            if should_track and self.contribution_tracker is not None:
+                self.contribution_tracker.step_ema(
+                    self.model.graph,  # type: ignore[arg-type]
+                    mask=batch.attention_mask,
+                    loss_computed=True,
+                )
             if self.train_config.grad_clip_norm > 0.0:
                 grad_norm = torch.nn.utils.clip_grad_norm_(
                     self.model.parameters(), max_norm=float(self.train_config.grad_clip_norm)
@@ -298,6 +323,12 @@ class Trainer:
         fit_start = time.perf_counter()
         ckpt_dir = Path(self.train_config.checkpoints_dir) / self.run_name
 
+        if self.train_config.save_json_logs:
+            exp_dir = Path(self.train_config.experiments_dir) / self.run_name
+            evo_log_path: Path | None = exp_dir / "evolution_history.jsonl"
+        else:
+            evo_log_path = None
+
         for epoch_idx in range(self.current_epoch + 1, target_epochs + 1):
             epoch_start = time.perf_counter()
             train_stats = self.train_epoch(train_loader)
@@ -320,9 +351,6 @@ class Trainer:
                 )
 
             self.current_epoch = epoch_idx
-            epoch_time = time.perf_counter() - epoch_start
-            rss_now = max(get_rss_mb(), val_report.peak_rss_mb if val_report else 0.0)
-
             val_loss = val_report.loss if val_report is not None else train_stats["loss"]
             val_metric = (
                 val_report.primary_metric
@@ -331,6 +359,48 @@ class Trainer:
             )
             val_exact = val_report.exact_match if val_report is not None else 0.0
             mean_steps = val_report.mean_steps if val_report is not None else 1.0
+
+            if self.evolution_controller is not None and val_loader is not None:
+                decision = self.evolution_controller.maybe_evolve(
+                    epoch=epoch_idx,
+                    val_loss=val_loss,
+                    model=self.model,
+                    optimizer=self.optimizer,
+                    train_loader=train_loader,
+                    val_loader=val_loader,
+                    loss_adapter=self.loss_adapter,
+                    tracker=self.contribution_tracker,
+                    device=self.device,
+                    log_path=evo_log_path,
+                )
+                if decision is not None:
+                    d_dict = decision.to_dict() if hasattr(decision, "to_dict") else dict(decision)
+                    self.evolution_history.append(d_dict)
+                    self.metrics.evolution_history.append(d_dict)
+                    if evo_log_path is not None and evo_log_path.is_file():
+                        self.metrics.evolution_log_path = str(evo_log_path)
+                    elif getattr(self.evolution_controller, "log_path", None) is not None:
+                        ctrl_log = Path(self.evolution_controller.log_path)
+                        if ctrl_log.is_file():
+                            self.metrics.evolution_log_path = str(ctrl_log)
+                    if getattr(decision, "accepted", False):
+                        val_report = self.evaluator.evaluate(
+                            model=self.model,
+                            dataloader=val_loader,
+                            task_spec=self.task_spec,
+                            split="val",
+                            device=self.device,
+                        )
+                        val_loss = val_report.loss
+                        val_metric = val_report.primary_metric
+                        val_exact = val_report.exact_match
+                        mean_steps = val_report.mean_steps
+
+            epoch_time = time.perf_counter() - epoch_start
+            rss_now = max(get_rss_mb(), val_report.peak_rss_mb if val_report else 0.0)
+            graph_obj = getattr(self.model, "graph", None)
+            n_nodes = len(graph_obj.nodes) if graph_obj is not None and hasattr(graph_obj, "nodes") else 0
+            n_params = count_active_params(self.model)
 
             self.metrics.epochs.append(epoch_idx)
             self.metrics.train_loss.append(float(train_stats["loss"]))
@@ -342,6 +412,8 @@ class Trainer:
             self.metrics.lr.append(current_lr)
             self.metrics.epoch_time_s.append(float(epoch_time))
             self.metrics.rss_mb.append(float(rss_now))
+            self.metrics.node_count.append(int(n_nodes))
+            self.metrics.active_params.append(int(n_params))
             self.metrics.peak_rss_mb = max(self.metrics.peak_rss_mb, float(rss_now))
 
             improved = val_loss < self.best_val_loss
