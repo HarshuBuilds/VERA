@@ -14,6 +14,7 @@ from vera.data.base import TaskSpec
 from vera.data.tasks import TASK_REGISTRY, build_task_dataloaders, get_task_spec
 from vera.evaluation.evaluator import Evaluator
 from vera.models.baselines import MLPBaseline, StaticRecursiveModel, UnrolledResNet
+from vera.models.vera_model import VERAModel
 from vera.training.checkpoint import inspect_checkpoint, load_checkpoint
 from vera.training.trainer import TrainConfig, Trainer
 from vera.utils.config import VERAConfig, load_config
@@ -21,6 +22,7 @@ from vera.utils.profiling import configure_cpu_threads
 from vera.utils.seed import set_seed
 
 MODEL_FACTORIES: dict[str, Callable[[TaskSpec, VERAConfig], nn.Module]] = {
+    "vera": lambda spec, cfg: VERAModel.from_task_spec(spec, cfg),
     "static_recursive": lambda spec, cfg: StaticRecursiveModel.from_task_spec(spec, cfg),
     "mlp": lambda spec, cfg: MLPBaseline.from_task_spec(spec, cfg),
     "unrolled_resnet": lambda spec, cfg: UnrolledResNet.from_task_spec(spec, cfg),
@@ -167,13 +169,19 @@ def _handle_inspect_ckpt(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(summary, indent=2))
     else:
+        topo_info = ""
+        if summary.get("has_topology"):
+            topo_info = (
+                f" nodes={summary.get('topology_nodes')} "
+                f"edges={summary.get('topology_edges')}"
+            )
         print(
             f"[VERA ckpt] schema={summary['schema_version']} vera={summary['vera_version']} "
             f"model={summary['model_type']} task={summary['task_name']} "
             f"epoch={summary['epoch']} params={summary['active_params']} "
             f"best_val_loss={summary['best_val_loss']:.4f} "
             f"best_val_metric={summary['best_val_metric']:.4f} "
-            f"has_topology={summary['has_topology']}"
+            f"has_topology={summary['has_topology']}{topo_info}"
         )
     return 0
 
