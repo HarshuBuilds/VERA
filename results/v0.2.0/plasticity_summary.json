@@ -1,0 +1,2955 @@
+{
+  "metadata": {
+    "vera_version": "0.2.0",
+    "config_path": "configs/cpu_small.yaml",
+    "profile": "cpu_small",
+    "seed": 42,
+    "epochs": 10,
+    "batch_size": 64,
+    "lr": 0.002,
+    "weight_decay": 0.01,
+    "t_steps": 6,
+    "num_threads": 4,
+    "command": "experiments/run_phase2_plasticity.py --config configs/cpu_small.yaml --epochs 10 --batch-size 64 --seed 42",
+    "total_wall_sec": 752.6481996000002
+  },
+  "study_a": {
+    "parity_cumulative": {
+      "checkpoint_path": "checkpoints/v0.2.0/parity_cumulative_VERAModel_best.pt",
+      "topology": {
+        "hidden_dim": 48,
+        "nodes": [
+          {
+            "node_id": "n0",
+            "node_type": "low_rank_ffn",
+            "rank": 24,
+            "topo_order": 100,
+            "age": 0
+          },
+          {
+            "node_id": "n1",
+            "node_type": "token_conv_mix",
+            "rank": 24,
+            "topo_order": 200,
+            "age": 0
+          },
+          {
+            "node_id": "n2",
+            "node_type": "global_ctx_mix",
+            "rank": 24,
+            "topo_order": 300,
+            "age": 0
+          },
+          {
+            "node_id": "n3",
+            "node_type": "glu_mlp",
+            "rank": 24,
+            "topo_order": 400,
+            "age": 0
+          }
+        ],
+        "edges": [
+          {
+            "src": "__in__",
+            "dst": "n0",
+            "weight_param_key": "__in____to__n0"
+          },
+          {
+            "src": "__in__",
+            "dst": "n1",
+            "weight_param_key": "__in____to__n1"
+          },
+          {
+            "src": "__in__",
+            "dst": "n2",
+            "weight_param_key": "__in____to__n2"
+          },
+          {
+            "src": "__in__",
+            "dst": "n3",
+            "weight_param_key": "__in____to__n3"
+          },
+          {
+            "src": "n0",
+            "dst": "__out__",
+            "weight_param_key": "n0__to____out__"
+          },
+          {
+            "src": "n0",
+            "dst": "n2",
+            "weight_param_key": "n0__to__n2"
+          },
+          {
+            "src": "n0",
+            "dst": "n3",
+            "weight_param_key": "n0__to__n3"
+          },
+          {
+            "src": "n1",
+            "dst": "__out__",
+            "weight_param_key": "n1__to____out__"
+          },
+          {
+            "src": "n1",
+            "dst": "n2",
+            "weight_param_key": "n1__to__n2"
+          },
+          {
+            "src": "n1",
+            "dst": "n3",
+            "weight_param_key": "n1__to__n3"
+          },
+          {
+            "src": "n2",
+            "dst": "__out__",
+            "weight_param_key": "n2__to____out__"
+          },
+          {
+            "src": "n3",
+            "dst": "__out__",
+            "weight_param_key": "n3__to____out__"
+          }
+        ],
+        "next_node_index": 4
+      },
+      "best_epoch": 10,
+      "val_loss": 0.3211101315021515,
+      "val_accuracy": 0.7948717948717948,
+      "test_loss": 0.31062115001678464,
+      "test_accuracy": 0.8055763473053892,
+      "test_exact_match": 0.27,
+      "test_metrics": {
+        "accuracy": 0.8055763473053892,
+        "token_accuracy": 0.8055763473053892,
+        "masked_token_accuracy": 0.8055763473053892,
+        "cell_accuracy": 0.8055763473053892,
+        "exact_match": 0.27,
+        "exact_grid_match": 0.27,
+        "primary": 0.8055763473053892
+      },
+      "ood_accuracy": 0.5961630408797514,
+      "ood_exact_match": 0.0,
+      "ood_t16_accuracy": 0.6978245278508247,
+      "ood_t16_exact_match": 0.068,
+      "active_params": 23270,
+      "est_flops": 3071640,
+      "latency_ms_per_sample": 0.4895843749939862,
+      "rss_mb": 346.75390625,
+      "train_wall_sec": 48.05209169999944,
+      "v1_static_comparison": {
+        "v1_test_accuracy": 0.938435628742515,
+        "delta_test_accuracy": -0.13285928143712578,
+        "v1_active_params": 26786,
+        "v1_train_wall_sec": 44.190577099998336,
+        "speedup_ratio": 0.9196389904500006,
+        "v1_latency_ms": 0.4795390624963147
+      }
+    },
+    "sequence_copy_reverse": {
+      "checkpoint_path": "checkpoints/v0.2.0/sequence_copy_reverse_VERAModel_best.pt",
+      "topology": {
+        "hidden_dim": 48,
+        "nodes": [
+          {
+            "node_id": "n0",
+            "node_type": "low_rank_ffn",
+            "rank": 24,
+            "topo_order": 100,
+            "age": 0
+          },
+          {
+            "node_id": "n1",
+            "node_type": "token_conv_mix",
+            "rank": 24,
+            "topo_order": 200,
+            "age": 0
+          },
+          {
+            "node_id": "n2",
+            "node_type": "global_ctx_mix",
+            "rank": 24,
+            "topo_order": 300,
+            "age": 0
+          },
+          {
+            "node_id": "n3",
+            "node_type": "glu_mlp",
+            "rank": 24,
+            "topo_order": 400,
+            "age": 0
+          }
+        ],
+        "edges": [
+          {
+            "src": "__in__",
+            "dst": "n0",
+            "weight_param_key": "__in____to__n0"
+          },
+          {
+            "src": "__in__",
+            "dst": "n1",
+            "weight_param_key": "__in____to__n1"
+          },
+          {
+            "src": "__in__",
+            "dst": "n2",
+            "weight_param_key": "__in____to__n2"
+          },
+          {
+            "src": "__in__",
+            "dst": "n3",
+            "weight_param_key": "__in____to__n3"
+          },
+          {
+            "src": "n0",
+            "dst": "__out__",
+            "weight_param_key": "n0__to____out__"
+          },
+          {
+            "src": "n0",
+            "dst": "n2",
+            "weight_param_key": "n0__to__n2"
+          },
+          {
+            "src": "n0",
+            "dst": "n3",
+            "weight_param_key": "n0__to__n3"
+          },
+          {
+            "src": "n1",
+            "dst": "__out__",
+            "weight_param_key": "n1__to____out__"
+          },
+          {
+            "src": "n1",
+            "dst": "n2",
+            "weight_param_key": "n1__to__n2"
+          },
+          {
+            "src": "n1",
+            "dst": "n3",
+            "weight_param_key": "n1__to__n3"
+          },
+          {
+            "src": "n2",
+            "dst": "__out__",
+            "weight_param_key": "n2__to____out__"
+          },
+          {
+            "src": "n3",
+            "dst": "__out__",
+            "weight_param_key": "n3__to____out__"
+          }
+        ],
+        "next_node_index": 4
+      },
+      "best_epoch": 10,
+      "val_loss": 1.8830283098220826,
+      "val_accuracy": 0.2531203195207189,
+      "test_loss": 1.882062584877014,
+      "test_accuracy": 0.26430317848410756,
+      "test_exact_match": 0.0,
+      "test_metrics": {
+        "accuracy": 0.26430317848410756,
+        "token_accuracy": 0.26430317848410756,
+        "masked_token_accuracy": 0.26430317848410756,
+        "cell_accuracy": 0.26430317848410756,
+        "exact_match": 0.0,
+        "exact_grid_match": 0.0,
+        "primary": 0.26430317848410756
+      },
+      "ood_accuracy": null,
+      "ood_exact_match": null,
+      "ood_t16_accuracy": null,
+      "ood_t16_exact_match": null,
+      "active_params": 24192,
+      "est_flops": 5225472,
+      "latency_ms_per_sample": 0.6028234374942562,
+      "rss_mb": 385.91015625,
+      "train_wall_sec": 54.977595699998346,
+      "v1_static_comparison": {
+        "v1_test_accuracy": 0.35550122249388755,
+        "delta_test_accuracy": -0.09119804400977999,
+        "v1_active_params": 27708,
+        "v1_train_wall_sec": 78.87484989999939,
+        "speedup_ratio": 1.434672595185929,
+        "v1_latency_ms": 0.8551489583320896
+      }
+    },
+    "modular_arithmetic": {
+      "checkpoint_path": "checkpoints/v0.2.0/modular_arithmetic_VERAModel_best.pt",
+      "topology": {
+        "hidden_dim": 48,
+        "nodes": [
+          {
+            "node_id": "n0",
+            "node_type": "low_rank_ffn",
+            "rank": 24,
+            "topo_order": 100,
+            "age": 0
+          },
+          {
+            "node_id": "n1",
+            "node_type": "token_conv_mix",
+            "rank": 24,
+            "topo_order": 200,
+            "age": 0
+          },
+          {
+            "node_id": "n2",
+            "node_type": "global_ctx_mix",
+            "rank": 24,
+            "topo_order": 300,
+            "age": 0
+          },
+          {
+            "node_id": "n3",
+            "node_type": "glu_mlp",
+            "rank": 24,
+            "topo_order": 400,
+            "age": 0
+          }
+        ],
+        "edges": [
+          {
+            "src": "__in__",
+            "dst": "n0",
+            "weight_param_key": "__in____to__n0"
+          },
+          {
+            "src": "__in__",
+            "dst": "n1",
+            "weight_param_key": "__in____to__n1"
+          },
+          {
+            "src": "__in__",
+            "dst": "n2",
+            "weight_param_key": "__in____to__n2"
+          },
+          {
+            "src": "__in__",
+            "dst": "n3",
+            "weight_param_key": "__in____to__n3"
+          },
+          {
+            "src": "n0",
+            "dst": "__out__",
+            "weight_param_key": "n0__to____out__"
+          },
+          {
+            "src": "n0",
+            "dst": "n2",
+            "weight_param_key": "n0__to__n2"
+          },
+          {
+            "src": "n0",
+            "dst": "n3",
+            "weight_param_key": "n0__to__n3"
+          },
+          {
+            "src": "n1",
+            "dst": "__out__",
+            "weight_param_key": "n1__to____out__"
+          },
+          {
+            "src": "n1",
+            "dst": "n2",
+            "weight_param_key": "n1__to__n2"
+          },
+          {
+            "src": "n1",
+            "dst": "n3",
+            "weight_param_key": "n1__to__n3"
+          },
+          {
+            "src": "n2",
+            "dst": "__out__",
+            "weight_param_key": "n2__to____out__"
+          },
+          {
+            "src": "n3",
+            "dst": "__out__",
+            "weight_param_key": "n3__to____out__"
+          }
+        ],
+        "next_node_index": 4
+      },
+      "best_epoch": 1,
+      "val_loss": 2.5805558528900145,
+      "val_accuracy": 0.082,
+      "test_loss": 2.598550682067871,
+      "test_accuracy": 0.064,
+      "test_exact_match": 0.064,
+      "test_metrics": {
+        "accuracy": 0.064,
+        "token_accuracy": 0.064,
+        "masked_token_accuracy": 0.064,
+        "cell_accuracy": 0.064,
+        "exact_match": 0.064,
+        "exact_grid_match": 0.064,
+        "macro_f1": 0.04162070954214684,
+        "primary": 0.064
+      },
+      "ood_accuracy": null,
+      "ood_exact_match": null,
+      "ood_t16_accuracy": null,
+      "ood_t16_exact_match": null,
+      "active_params": 24530,
+      "est_flops": 2060520,
+      "latency_ms_per_sample": 0.4948317708416047,
+      "rss_mb": 330.21484375,
+      "train_wall_sec": 48.78609720000168,
+      "v1_static_comparison": {
+        "v1_test_accuracy": 0.084,
+        "delta_test_accuracy": -0.020000000000000004,
+        "v1_active_params": 28046,
+        "v1_train_wall_sec": 55.34933900000033,
+        "speedup_ratio": 1.1345309868320113,
+        "v1_latency_ms": 0.6477052083369017
+      }
+    },
+    "sorting": {
+      "checkpoint_path": "checkpoints/v0.2.0/sorting_VERAModel_best.pt",
+      "topology": {
+        "hidden_dim": 48,
+        "nodes": [
+          {
+            "node_id": "n0",
+            "node_type": "low_rank_ffn",
+            "rank": 24,
+            "topo_order": 100,
+            "age": 0
+          },
+          {
+            "node_id": "n1",
+            "node_type": "token_conv_mix",
+            "rank": 24,
+            "topo_order": 200,
+            "age": 0
+          },
+          {
+            "node_id": "n2",
+            "node_type": "global_ctx_mix",
+            "rank": 24,
+            "topo_order": 300,
+            "age": 0
+          },
+          {
+            "node_id": "n3",
+            "node_type": "glu_mlp",
+            "rank": 24,
+            "topo_order": 400,
+            "age": 0
+          }
+        ],
+        "edges": [
+          {
+            "src": "__in__",
+            "dst": "n0",
+            "weight_param_key": "__in____to__n0"
+          },
+          {
+            "src": "__in__",
+            "dst": "n1",
+            "weight_param_key": "__in____to__n1"
+          },
+          {
+            "src": "__in__",
+            "dst": "n2",
+            "weight_param_key": "__in____to__n2"
+          },
+          {
+            "src": "__in__",
+            "dst": "n3",
+            "weight_param_key": "__in____to__n3"
+          },
+          {
+            "src": "n0",
+            "dst": "__out__",
+            "weight_param_key": "n0__to____out__"
+          },
+          {
+            "src": "n0",
+            "dst": "n2",
+            "weight_param_key": "n0__to__n2"
+          },
+          {
+            "src": "n0",
+            "dst": "n3",
+            "weight_param_key": "n0__to__n3"
+          },
+          {
+            "src": "n1",
+            "dst": "__out__",
+            "weight_param_key": "n1__to____out__"
+          },
+          {
+            "src": "n1",
+            "dst": "n2",
+            "weight_param_key": "n1__to__n2"
+          },
+          {
+            "src": "n1",
+            "dst": "n3",
+            "weight_param_key": "n1__to__n3"
+          },
+          {
+            "src": "n2",
+            "dst": "__out__",
+            "weight_param_key": "n2__to____out__"
+          },
+          {
+            "src": "n3",
+            "dst": "__out__",
+            "weight_param_key": "n3__to____out__"
+          }
+        ],
+        "next_node_index": 4
+      },
+      "best_epoch": 10,
+      "val_loss": 1.7320456161499023,
+      "val_accuracy": 0.34335480792173706,
+      "test_loss": 1.7394662981033324,
+      "test_accuracy": 0.3490214352283318,
+      "test_exact_match": 0.002,
+      "test_metrics": {
+        "accuracy": 0.3490214352283318,
+        "token_accuracy": 0.3490214352283318,
+        "masked_token_accuracy": 0.3490214352283318,
+        "cell_accuracy": 0.3490214352283318,
+        "exact_match": 0.002,
+        "exact_grid_match": 0.002,
+        "primary": 0.3490214352283318
+      },
+      "ood_accuracy": null,
+      "ood_exact_match": null,
+      "ood_t16_accuracy": null,
+      "ood_t16_exact_match": null,
+      "active_params": 25016,
+      "est_flops": 2701728,
+      "latency_ms_per_sample": 0.3628880208263278,
+      "rss_mb": 345.57421875,
+      "train_wall_sec": 37.41899719999856,
+      "v1_static_comparison": {
+        "v1_test_accuracy": 0.483690587138863,
+        "delta_test_accuracy": -0.1346691519105312,
+        "v1_active_params": 28532,
+        "v1_train_wall_sec": 61.208527899998444,
+        "speedup_ratio": 1.6357607760798252,
+        "v1_latency_ms": 0.6432635416710278
+      }
+    },
+    "balanced_parens": {
+      "checkpoint_path": "checkpoints/v0.2.0/balanced_parens_VERAModel_best.pt",
+      "topology": {
+        "hidden_dim": 48,
+        "nodes": [
+          {
+            "node_id": "n0",
+            "node_type": "low_rank_ffn",
+            "rank": 24,
+            "topo_order": 100,
+            "age": 0
+          },
+          {
+            "node_id": "n1",
+            "node_type": "token_conv_mix",
+            "rank": 24,
+            "topo_order": 200,
+            "age": 0
+          },
+          {
+            "node_id": "n2",
+            "node_type": "global_ctx_mix",
+            "rank": 24,
+            "topo_order": 300,
+            "age": 0
+          },
+          {
+            "node_id": "n3",
+            "node_type": "glu_mlp",
+            "rank": 24,
+            "topo_order": 400,
+            "age": 0
+          }
+        ],
+        "edges": [
+          {
+            "src": "__in__",
+            "dst": "n0",
+            "weight_param_key": "__in____to__n0"
+          },
+          {
+            "src": "__in__",
+            "dst": "n1",
+            "weight_param_key": "__in____to__n1"
+          },
+          {
+            "src": "__in__",
+            "dst": "n2",
+            "weight_param_key": "__in____to__n2"
+          },
+          {
+            "src": "__in__",
+            "dst": "n3",
+            "weight_param_key": "__in____to__n3"
+          },
+          {
+            "src": "n0",
+            "dst": "__out__",
+            "weight_param_key": "n0__to____out__"
+          },
+          {
+            "src": "n0",
+            "dst": "n2",
+            "weight_param_key": "n0__to__n2"
+          },
+          {
+            "src": "n0",
+            "dst": "n3",
+            "weight_param_key": "n0__to__n3"
+          },
+          {
+            "src": "n1",
+            "dst": "__out__",
+            "weight_param_key": "n1__to____out__"
+          },
+          {
+            "src": "n1",
+            "dst": "n2",
+            "weight_param_key": "n1__to__n2"
+          },
+          {
+            "src": "n1",
+            "dst": "n3",
+            "weight_param_key": "n1__to__n3"
+          },
+          {
+            "src": "n2",
+            "dst": "__out__",
+            "weight_param_key": "n2__to____out__"
+          },
+          {
+            "src": "n3",
+            "dst": "__out__",
+            "weight_param_key": "n3__to____out__"
+          }
+        ],
+        "next_node_index": 4
+      },
+      "best_epoch": 10,
+      "val_loss": 0.3813095316886902,
+      "val_accuracy": 0.82,
+      "test_loss": 0.3721493146419525,
+      "test_accuracy": 0.84,
+      "test_exact_match": 0.84,
+      "test_metrics": {
+        "accuracy": 0.84,
+        "token_accuracy": 0.84,
+        "masked_token_accuracy": 0.84,
+        "cell_accuracy": 0.84,
+        "exact_match": 0.84,
+        "exact_grid_match": 0.84,
+        "f1": 0.8576512455516014,
+        "primary": 0.84
+      },
+      "ood_accuracy": null,
+      "ood_exact_match": null,
+      "ood_t16_accuracy": null,
+      "ood_t16_exact_match": null,
+      "active_params": 23415,
+      "est_flops": 3090780,
+      "latency_ms_per_sample": 0.47993177082616967,
+      "rss_mb": 333.61328125,
+      "train_wall_sec": 47.998378299998876,
+      "v1_static_comparison": {
+        "v1_test_accuracy": 0.812,
+        "delta_test_accuracy": 0.027999999999999914,
+        "v1_active_params": 26931,
+        "v1_train_wall_sec": 66.57591319999847,
+        "speedup_ratio": 1.3870450535617371,
+        "v1_latency_ms": 0.9616026041688505
+      }
+    },
+    "ood_length_gen": {
+      "checkpoint_path": "checkpoints/v0.2.0/ood_length_gen_VERAModel_best.pt",
+      "topology": {
+        "hidden_dim": 48,
+        "nodes": [
+          {
+            "node_id": "n0",
+            "node_type": "low_rank_ffn",
+            "rank": 24,
+            "topo_order": 100,
+            "age": 0
+          },
+          {
+            "node_id": "n1",
+            "node_type": "token_conv_mix",
+            "rank": 24,
+            "topo_order": 200,
+            "age": 0
+          },
+          {
+            "node_id": "n2",
+            "node_type": "global_ctx_mix",
+            "rank": 24,
+            "topo_order": 300,
+            "age": 0
+          },
+          {
+            "node_id": "n3",
+            "node_type": "glu_mlp",
+            "rank": 24,
+            "topo_order": 400,
+            "age": 0
+          }
+        ],
+        "edges": [
+          {
+            "src": "__in__",
+            "dst": "n0",
+            "weight_param_key": "__in____to__n0"
+          },
+          {
+            "src": "__in__",
+            "dst": "n1",
+            "weight_param_key": "__in____to__n1"
+          },
+          {
+            "src": "__in__",
+            "dst": "n2",
+            "weight_param_key": "__in____to__n2"
+          },
+          {
+            "src": "__in__",
+            "dst": "n3",
+            "weight_param_key": "__in____to__n3"
+          },
+          {
+            "src": "n0",
+            "dst": "__out__",
+            "weight_param_key": "n0__to____out__"
+          },
+          {
+            "src": "n0",
+            "dst": "n2",
+            "weight_param_key": "n0__to__n2"
+          },
+          {
+            "src": "n0",
+            "dst": "n3",
+            "weight_param_key": "n0__to__n3"
+          },
+          {
+            "src": "n1",
+            "dst": "__out__",
+            "weight_param_key": "n1__to____out__"
+          },
+          {
+            "src": "n1",
+            "dst": "n2",
+            "weight_param_key": "n1__to__n2"
+          },
+          {
+            "src": "n1",
+            "dst": "n3",
+            "weight_param_key": "n1__to__n3"
+          },
+          {
+            "src": "n2",
+            "dst": "__out__",
+            "weight_param_key": "n2__to____out__"
+          },
+          {
+            "src": "n3",
+            "dst": "__out__",
+            "weight_param_key": "n3__to____out__"
+          }
+        ],
+        "next_node_index": 4
+      },
+      "best_epoch": 10,
+      "val_loss": 1.5507680187225341,
+      "val_accuracy": 0.33186637327465496,
+      "test_loss": 1.562899540901184,
+      "test_accuracy": 0.3462161068393363,
+      "test_exact_match": 0.026,
+      "test_metrics": {
+        "accuracy": 0.3462161068393363,
+        "token_accuracy": 0.3462161068393363,
+        "masked_token_accuracy": 0.3462161068393363,
+        "cell_accuracy": 0.3462161068393363,
+        "exact_match": 0.026,
+        "exact_grid_match": 0.026,
+        "primary": 0.3462161068393363
+      },
+      "ood_accuracy": 0.19983257593877063,
+      "ood_exact_match": 0.0,
+      "ood_t16_accuracy": 0.1767519732121502,
+      "ood_t16_exact_match": 0.0,
+      "active_params": 23998,
+      "est_flops": 2879760,
+      "latency_ms_per_sample": 0.4308901041743714,
+      "rss_mb": 335.2578125,
+      "train_wall_sec": 39.17841739999858,
+      "v1_static_comparison": {
+        "v1_test_accuracy": 0.3429785511938486,
+        "delta_test_accuracy": 0.0032375556454876664,
+        "v1_active_params": 27514,
+        "v1_train_wall_sec": 55.18122759999824,
+        "speedup_ratio": 1.4084598424846084,
+        "v1_latency_ms": 0.4533203124879037
+      }
+    },
+    "grid_symbolic": {
+      "checkpoint_path": "checkpoints/v0.2.0/grid_symbolic_VERAModel_best.pt",
+      "topology": {
+        "hidden_dim": 48,
+        "nodes": [
+          {
+            "node_id": "n0",
+            "node_type": "low_rank_ffn",
+            "rank": 24,
+            "topo_order": 100,
+            "age": 0
+          },
+          {
+            "node_id": "n1",
+            "node_type": "token_conv_mix",
+            "rank": 24,
+            "topo_order": 200,
+            "age": 0
+          },
+          {
+            "node_id": "n2",
+            "node_type": "global_ctx_mix",
+            "rank": 24,
+            "topo_order": 300,
+            "age": 0
+          },
+          {
+            "node_id": "n3",
+            "node_type": "glu_mlp",
+            "rank": 24,
+            "topo_order": 400,
+            "age": 0
+          }
+        ],
+        "edges": [
+          {
+            "src": "__in__",
+            "dst": "n0",
+            "weight_param_key": "__in____to__n0"
+          },
+          {
+            "src": "__in__",
+            "dst": "n1",
+            "weight_param_key": "__in____to__n1"
+          },
+          {
+            "src": "__in__",
+            "dst": "n2",
+            "weight_param_key": "__in____to__n2"
+          },
+          {
+            "src": "__in__",
+            "dst": "n3",
+            "weight_param_key": "__in____to__n3"
+          },
+          {
+            "src": "n0",
+            "dst": "__out__",
+            "weight_param_key": "n0__to____out__"
+          },
+          {
+            "src": "n0",
+            "dst": "n2",
+            "weight_param_key": "n0__to__n2"
+          },
+          {
+            "src": "n0",
+            "dst": "n3",
+            "weight_param_key": "n0__to__n3"
+          },
+          {
+            "src": "n1",
+            "dst": "__out__",
+            "weight_param_key": "n1__to____out__"
+          },
+          {
+            "src": "n1",
+            "dst": "n2",
+            "weight_param_key": "n1__to__n2"
+          },
+          {
+            "src": "n1",
+            "dst": "n3",
+            "weight_param_key": "n1__to__n3"
+          },
+          {
+            "src": "n2",
+            "dst": "__out__",
+            "weight_param_key": "n2__to____out__"
+          },
+          {
+            "src": "n3",
+            "dst": "__out__",
+            "weight_param_key": "n3__to____out__"
+          }
+        ],
+        "next_node_index": 4
+      },
+      "best_epoch": 9,
+      "val_loss": 0.46024752569198607,
+      "val_accuracy": 0.813875,
+      "test_loss": 0.46283883571624757,
+      "test_accuracy": 0.81125,
+      "test_exact_match": 0.116,
+      "test_metrics": {
+        "accuracy": 0.81125,
+        "token_accuracy": 0.81125,
+        "masked_token_accuracy": 0.81125,
+        "cell_accuracy": 0.81125,
+        "exact_match": 0.116,
+        "exact_grid_match": 0.116,
+        "primary": 0.81125
+      },
+      "ood_accuracy": null,
+      "ood_exact_match": null,
+      "ood_t16_accuracy": null,
+      "ood_t16_exact_match": null,
+      "active_params": 23513,
+      "est_flops": 4514496,
+      "latency_ms_per_sample": 0.41697343749547144,
+      "rss_mb": 360.87109375,
+      "train_wall_sec": 34.110322199998336,
+      "v1_static_comparison": {
+        "v1_test_accuracy": 0.823875,
+        "delta_test_accuracy": -0.012624999999999997,
+        "v1_active_params": 27029,
+        "v1_train_wall_sec": 43.28381199999785,
+        "speedup_ratio": 1.2689358882690345,
+        "v1_latency_ms": 0.6138479166679645
+      }
+    }
+  },
+  "study_b": {
+    "parity_cumulative": {
+      "vera_plastic": {
+        "condition": "vera_plastic",
+        "checkpoint_path": "checkpoints/v0.2.0/parity_cumulative_vera_plastic_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 20442,
+        "val_loss": 0.3307897930145264,
+        "val_accuracy": 0.7791208791208791,
+        "test_loss": 0.31873224091529845,
+        "test_accuracy": 0.7950973053892215,
+        "test_exact_match": 0.246,
+        "delta_val_loss_add": 0.0,
+        "delta_val_loss_widen": 3.814697280279944e-09,
+        "delta_val_loss_prune": 0.0052125461101532045,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node",
+            "val_loss_before": 0.48035168123245237,
+            "val_loss_after": 0.48035168123245237,
+            "delta_val_loss": 0.0,
+            "params_after": 22100,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 0.3897473130226135,
+            "val_loss_after": 0.3897473168373108,
+            "delta_val_loss": 3.814697280279944e-09,
+            "params_after": 22876,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 0.44773711657524107,
+            "val_loss_after": 0.45294966268539427,
+            "delta_val_loss": 0.0052125461101532045,
+            "params_after": 20442,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.33352189262708026,
+            "activation_variance": 0.03265345313896736,
+            "grad_saliency": 0.0005052659835200757,
+            "out_weight": 2.6216713786125183,
+            "ablation_delta": 0.28923072665929794,
+            "utility": 0.6800294993834266,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 1.0309664209683735,
+            "activation_variance": 0.9252546926339468,
+            "grad_saliency": 0.0006548689416376874,
+            "out_weight": 1.3124104738235474,
+            "ablation_delta": 0.46544862538576126,
+            "utility": 0.8787969788482946,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.6088485221068064,
+            "activation_variance": 0.19672362180426717,
+            "grad_saliency": 0.0002773243795672897,
+            "out_weight": 1.1525381803512573,
+            "ablation_delta": 0.22882156819105148,
+            "utility": 0.41446847859209573,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.027452546327064436,
+            "activation_variance": 0.0006853697480740569,
+            "grad_saliency": 1.5941426378655404e-05,
+            "out_weight": 1.0012660026550293,
+            "ablation_delta": 0.004367642104625702,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 22100
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 22876
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 22876
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 20442
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 20442
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 20442
+          }
+        ],
+        "val_loss_history": [
+          0.6729431428909302,
+          0.6253489575386048,
+          0.632636308670044,
+          0.48035168123245237,
+          0.3897473130226135,
+          0.3665650541782379,
+          0.44773711657524107,
+          0.3642738015651703,
+          0.3423057551383972,
+          0.3307897930145264
+        ],
+        "train_wall_sec": 34.42250419999982,
+        "rss_mb": 329.23828125
+      },
+      "random_init_growth_ctrl": {
+        "condition": "random_init_growth_ctrl",
+        "checkpoint_path": "checkpoints/v0.2.0/parity_cumulative_random_init_growth_ctrl_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 20442,
+        "val_loss": 0.330083731174469,
+        "val_accuracy": 0.7928571428571428,
+        "test_loss": 0.3167153754234314,
+        "test_accuracy": 0.8076347305389222,
+        "test_exact_match": 0.294,
+        "delta_val_loss_add": -0.0005640392303466468,
+        "delta_val_loss_widen": 7.152557435219364e-10,
+        "delta_val_loss_prune": 0.006460077047348023,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node_random_init",
+            "val_loss_before": 0.48035168123245237,
+            "val_loss_after": 0.4797876420021057,
+            "delta_val_loss": -0.0005640392303466468,
+            "params_after": 22100,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 0.3974863791465759,
+            "val_loss_after": 0.39748637986183166,
+            "delta_val_loss": 7.152557435219364e-10,
+            "params_after": 22876,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 0.3861533706188202,
+            "val_loss_after": 0.39261344766616824,
+            "delta_val_loss": 0.006460077047348023,
+            "params_after": 20442,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.3382848600546519,
+            "activation_variance": 0.034731258638203144,
+            "grad_saliency": 0.0009201873035635799,
+            "out_weight": 2.628045380115509,
+            "ablation_delta": 0.36909352242946625,
+            "utility": 0.7520978330981583,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 1.0150640209515889,
+            "activation_variance": 1.0407414138317108,
+            "grad_saliency": 0.00099262582322505,
+            "out_weight": 1.3139463663101196,
+            "ablation_delta": 0.5373777151107788,
+            "utility": 0.8794589785132136,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.5538701117038727,
+            "activation_variance": 0.17127658667353293,
+            "grad_saliency": 0.0004012005047115963,
+            "out_weight": 1.1503087282180786,
+            "ablation_delta": 0.31152091920375824,
+            "utility": 0.42680684320243917,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.10103995104630788,
+            "activation_variance": 0.006666871660854667,
+            "grad_saliency": 2.257888703146212e-05,
+            "out_weight": 0.9927451014518738,
+            "ablation_delta": 0.0052975863218307495,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 19666
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 22100
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 22876
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 22876
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 20442
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 20442
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 20442
+          }
+        ],
+        "val_loss_history": [
+          0.6729431428909302,
+          0.6253489575386048,
+          0.632636308670044,
+          0.48035168123245237,
+          0.3974863791465759,
+          0.3555012092590332,
+          0.3861533706188202,
+          0.3679702670574188,
+          0.3619431848526001,
+          0.330083731174469
+        ],
+        "train_wall_sec": 70.02746130000014,
+        "rss_mb": 333.78125
+      }
+    },
+    "sorting": {
+      "vera_plastic": {
+        "condition": "vera_plastic",
+        "checkpoint_path": "checkpoints/v0.2.0/sorting_vera_plastic_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 22188,
+        "val_loss": 1.527226912498474,
+        "val_accuracy": 0.416845621570031,
+        "test_loss": 1.5284547576904297,
+        "test_accuracy": 0.41262814538676607,
+        "test_exact_match": 0.002,
+        "delta_val_loss_add": -3.051757824223955e-08,
+        "delta_val_loss_widen": 4.577636736335933e-08,
+        "delta_val_loss_prune": 0.014105748176574728,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node",
+            "val_loss_before": 2.1079971523284913,
+            "val_loss_after": 2.107997121810913,
+            "delta_val_loss": -3.051757824223955e-08,
+            "params_after": 23846,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 1.9006480541229247,
+            "val_loss_after": 1.900648099899292,
+            "delta_val_loss": 4.577636736335933e-08,
+            "params_after": 24622,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 1.6553639106750488,
+            "val_loss_after": 1.6694696588516236,
+            "delta_val_loss": 0.014105748176574728,
+            "params_after": 22188,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.3801513612270355,
+            "activation_variance": 0.0887290599445502,
+            "grad_saliency": 0.00020083116639095047,
+            "out_weight": 2.5296637415885925,
+            "ablation_delta": 1.1256645619869232,
+            "utility": 0.5942830370234187,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 0.8927112023035685,
+            "activation_variance": 0.6335446735223135,
+            "grad_saliency": 0.0004448287218110636,
+            "out_weight": 1.3947501182556152,
+            "ablation_delta": 1.6743623912334442,
+            "utility": 0.8875932683359208,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.4121696601311366,
+            "activation_variance": 0.0828389214972655,
+            "grad_saliency": 0.00018255466663201028,
+            "out_weight": 1.3909152746200562,
+            "ablation_delta": 0.7898238599300385,
+            "utility": 0.4014753244648968,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.05018617150684198,
+            "activation_variance": 0.0035654572663285458,
+            "grad_saliency": 1.506345718856513e-05,
+            "out_weight": 1.015080213546753,
+            "ablation_delta": 0.015205204486846924,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 23846
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 24622
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 24622
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 22188
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 22188
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 22188
+          }
+        ],
+        "val_loss_history": [
+          2.766620607376099,
+          2.312833282470703,
+          2.151374132156372,
+          2.1079971523284913,
+          1.9006480541229247,
+          1.7695533742904663,
+          1.6553639106750488,
+          1.5634673681259155,
+          1.536449112892151,
+          1.527226912498474
+        ],
+        "train_wall_sec": 48.132497700000386,
+        "rss_mb": 285.40625
+      },
+      "random_init_growth_ctrl": {
+        "condition": "random_init_growth_ctrl",
+        "checkpoint_path": "checkpoints/v0.2.0/sorting_random_init_growth_ctrl_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 22188,
+        "val_loss": 1.4676507768630982,
+        "val_accuracy": 0.4302075876879026,
+        "test_loss": 1.4774870243072509,
+        "test_accuracy": 0.43336439888164024,
+        "test_exact_match": 0.008,
+        "delta_val_loss_add": 0.013888002395630039,
+        "delta_val_loss_widen": -7.343292240946653e-08,
+        "delta_val_loss_prune": -0.013354333877563684,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node_random_init",
+            "val_loss_before": 2.1079971523284913,
+            "val_loss_after": 2.1218851547241213,
+            "delta_val_loss": 0.013888002395630039,
+            "params_after": 23846,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 1.8770173616409302,
+            "val_loss_after": 1.8770172882080078,
+            "delta_val_loss": -7.343292240946653e-08,
+            "params_after": 24622,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 1.6931173915863038,
+            "val_loss_after": 1.6797630577087401,
+            "delta_val_loss": -0.013354333877563684,
+            "params_after": 22188,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.38058990736802417,
+            "activation_variance": 0.0902513296653827,
+            "grad_saliency": 0.00019143830528870845,
+            "out_weight": 2.532092422246933,
+            "ablation_delta": 1.01588836312294,
+            "utility": 0.5799015975632759,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 0.9092511733373007,
+            "activation_variance": 0.6648720403512319,
+            "grad_saliency": 0.00043230410665273666,
+            "out_weight": 1.393415927886963,
+            "ablation_delta": 1.5339738428592682,
+            "utility": 0.8899059635267554,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.37724393606185913,
+            "activation_variance": 0.07276616618037224,
+            "grad_saliency": 0.0001565784817406287,
+            "out_weight": 1.3789809942245483,
+            "ablation_delta": 0.8015991747379303,
+            "utility": 0.3894625528117115,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.10380699361364047,
+            "activation_variance": 0.008377481329565247,
+            "grad_saliency": 1.789933897574277e-05,
+            "out_weight": 0.9805589318275452,
+            "ablation_delta": -0.01402890682220459,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 21412
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 23846
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 24622
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 24622
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 22188
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 22188
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 22188
+          }
+        ],
+        "val_loss_history": [
+          2.766620607376099,
+          2.312833282470703,
+          2.151374132156372,
+          2.1079971523284913,
+          1.8770173616409302,
+          1.762388876914978,
+          1.6931173915863038,
+          1.6577855968475341,
+          1.551656502723694,
+          1.4676507768630982
+        ],
+        "train_wall_sec": 47.6861241000006,
+        "rss_mb": 259.02734375
+      }
+    },
+    "balanced_parens": {
+      "vera_plastic": {
+        "condition": "vera_plastic",
+        "checkpoint_path": "checkpoints/v0.2.0/balanced_parens_vera_plastic_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 20587,
+        "val_loss": 0.43341130113601684,
+        "val_accuracy": 0.792,
+        "test_loss": 0.445832373380661,
+        "test_accuracy": 0.776,
+        "test_exact_match": 0.776,
+        "delta_val_loss_add": -7.152557435219364e-10,
+        "delta_val_loss_widen": 1.5258789065608624e-08,
+        "delta_val_loss_prune": 0.00040108370780944647,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node",
+            "val_loss_before": 0.47618656873703,
+            "val_loss_after": 0.4761865680217743,
+            "delta_val_loss": -7.152557435219364e-10,
+            "params_after": 22245,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 0.4810754854679108,
+            "val_loss_after": 0.48107550072669986,
+            "delta_val_loss": 1.5258789065608624e-08,
+            "params_after": 23021,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 0.4585248944759369,
+            "val_loss_after": 0.45892597818374636,
+            "delta_val_loss": 0.00040108370780944647,
+            "params_after": 20587,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.3944081664085388,
+            "activation_variance": 0.08375573282440503,
+            "grad_saliency": 6.623285783765216e-05,
+            "out_weight": 2.4724085330963135,
+            "ablation_delta": 0.03484366089105606,
+            "utility": 0.5055383603792409,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 0.6105367243289948,
+            "activation_variance": 0.4263744006554286,
+            "grad_saliency": 0.0001083208953787107,
+            "out_weight": 1.2721842527389526,
+            "ablation_delta": 0.2460242658853531,
+            "utility": 0.8789453642461998,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.1583443135023117,
+            "activation_variance": 0.006006570532917976,
+            "grad_saliency": 1.9229248209740035e-05,
+            "out_weight": 1.124292254447937,
+            "ablation_delta": 0.010247662663459778,
+            "utility": 0.11974456129085617,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.00857609153414766,
+            "activation_variance": 1.1263327337474038e-06,
+            "grad_saliency": 2.8683178546392205e-06,
+            "out_weight": 0.9847906827926636,
+            "ablation_delta": 0.00037907063961029053,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 22245
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 23021
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 23021
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 20587
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 20587
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 20587
+          }
+        ],
+        "val_loss_history": [
+          0.6459345626831055,
+          0.5664574768543243,
+          0.496564444065094,
+          0.47618656873703,
+          0.4810754854679108,
+          0.473628182888031,
+          0.4585248944759369,
+          0.42738834500312806,
+          0.4481488599777222,
+          0.43341130113601684
+        ],
+        "train_wall_sec": 76.68562820000079,
+        "rss_mb": 241.57421875
+      },
+      "random_init_growth_ctrl": {
+        "condition": "random_init_growth_ctrl",
+        "checkpoint_path": "checkpoints/v0.2.0/balanced_parens_random_init_growth_ctrl_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 20587,
+        "val_loss": 0.4238859934806824,
+        "val_accuracy": 0.79,
+        "test_loss": 0.4363590803146362,
+        "test_accuracy": 0.78,
+        "test_exact_match": 0.78,
+        "delta_val_loss_add": -1.3594627380375535e-05,
+        "delta_val_loss_widen": -3.814697280279944e-09,
+        "delta_val_loss_prune": 0.002017432451248191,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node_random_init",
+            "val_loss_before": 0.47618656873703,
+            "val_loss_after": 0.47617297410964965,
+            "delta_val_loss": -1.3594627380375535e-05,
+            "params_after": 22245,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 0.48387041568756106,
+            "val_loss_after": 0.4838704118728638,
+            "delta_val_loss": -3.814697280279944e-09,
+            "params_after": 23021,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 0.450758740901947,
+            "val_loss_after": 0.4527761733531952,
+            "delta_val_loss": 0.002017432451248191,
+            "params_after": 20587,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.3966314246257146,
+            "activation_variance": 0.08331510797142982,
+            "grad_saliency": 7.057180543294332e-05,
+            "out_weight": 2.472933828830719,
+            "ablation_delta": 0.03500163555145264,
+            "utility": 0.48802637730601367,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 0.6060993174711863,
+            "activation_variance": 0.42066392799218494,
+            "grad_saliency": 0.00011951052147196606,
+            "out_weight": 1.272657871246338,
+            "ablation_delta": 0.2562090903520584,
+            "utility": 0.8788401344646554,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.16136925667524338,
+            "activation_variance": 0.006460603792220354,
+            "grad_saliency": 2.359961945330724e-05,
+            "out_weight": 1.1294059753417969,
+            "ablation_delta": 0.009900815784931183,
+            "utility": 0.10937554146421952,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.053182351713379226,
+            "activation_variance": 0.0019984407311615846,
+            "grad_saliency": 5.908857853379838e-06,
+            "out_weight": 0.9865735769271851,
+            "ablation_delta": 0.0018244832754135132,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 19811
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 22245
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 23021
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 23021
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 20587
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 20587
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 20587
+          }
+        ],
+        "val_loss_history": [
+          0.6459345626831055,
+          0.5664574768543243,
+          0.496564444065094,
+          0.47618656873703,
+          0.48387041568756106,
+          0.47531687998771666,
+          0.450758740901947,
+          0.4306244134902954,
+          0.43229282093048094,
+          0.4238859934806824
+        ],
+        "train_wall_sec": 57.54686170000059,
+        "rss_mb": 240.87890625
+      }
+    },
+    "grid_symbolic": {
+      "vera_plastic": {
+        "condition": "vera_plastic",
+        "checkpoint_path": "checkpoints/v0.2.0/grid_symbolic_vera_plastic_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 20685,
+        "val_loss": 0.477475830078125,
+        "val_accuracy": 0.813625,
+        "test_loss": 0.4785492525100708,
+        "test_accuracy": 0.810875,
+        "test_exact_match": 0.134,
+        "delta_val_loss_add": 0.0,
+        "delta_val_loss_widen": 0.0,
+        "delta_val_loss_prune": -0.0007642421722412474,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node",
+            "val_loss_before": 0.47741283535957335,
+            "val_loss_after": 0.47741283535957335,
+            "delta_val_loss": 0.0,
+            "params_after": 22343,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 0.47061680698394776,
+            "val_loss_after": 0.47061680698394776,
+            "delta_val_loss": 0.0,
+            "params_after": 23119,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 0.4694580924510956,
+            "val_loss_after": 0.46869385027885435,
+            "delta_val_loss": -0.0007642421722412474,
+            "params_after": 20685,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.688999742269516,
+            "activation_variance": 0.275036096572876,
+            "grad_saliency": 1.575661629734289e-05,
+            "out_weight": 2.535385251045227,
+            "ablation_delta": 0.03296566754579544,
+            "utility": 0.47961156333153476,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 0.3828189621369044,
+            "activation_variance": 0.05517968411246935,
+            "grad_saliency": 3.438999344022401e-05,
+            "out_weight": 1.2312214374542236,
+            "ablation_delta": 0.08560682833194733,
+            "utility": 0.5322114176998276,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.5246652861436208,
+            "activation_variance": 0.24429058531920114,
+            "grad_saliency": 4.597364507693177e-05,
+            "out_weight": 1.242419958114624,
+            "ablation_delta": 0.17736785113811493,
+            "utility": 0.8369366993007226,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.031097426389654476,
+            "activation_variance": 0.0019949285488110036,
+            "grad_saliency": 1.0487201886159407e-06,
+            "out_weight": 0.9902246594429016,
+            "ablation_delta": -0.0008707866072654724,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 22343
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 23119
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 23119
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 20685
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 20685
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 20685
+          }
+        ],
+        "val_loss_history": [
+          0.542672700881958,
+          0.5089014940261841,
+          0.4838529829978943,
+          0.47741283535957335,
+          0.47061680698394776,
+          0.4679150454998016,
+          0.4694580924510956,
+          0.46848736810684205,
+          0.4643024017810822,
+          0.477475830078125
+        ],
+        "train_wall_sec": 39.45303910000075,
+        "rss_mb": 238.6171875
+      },
+      "random_init_growth_ctrl": {
+        "condition": "random_init_growth_ctrl",
+        "checkpoint_path": "checkpoints/v0.2.0/grid_symbolic_random_init_growth_ctrl_final.pt",
+        "final_topology": {
+          "hidden_dim": 48,
+          "nodes": [
+            {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "rank": 32,
+              "topo_order": 100,
+              "age": 10
+            },
+            {
+              "node_id": "n1",
+              "node_type": "token_conv_mix",
+              "rank": 24,
+              "topo_order": 200,
+              "age": 10
+            },
+            {
+              "node_id": "n2",
+              "node_type": "global_ctx_mix",
+              "rank": 24,
+              "topo_order": 300,
+              "age": 10
+            }
+          ],
+          "edges": [
+            {
+              "src": "__in__",
+              "dst": "n0",
+              "weight_param_key": "__in____to__n0"
+            },
+            {
+              "src": "__in__",
+              "dst": "n1",
+              "weight_param_key": "__in____to__n1"
+            },
+            {
+              "src": "__in__",
+              "dst": "n2",
+              "weight_param_key": "__in____to__n2"
+            },
+            {
+              "src": "n0",
+              "dst": "__out__",
+              "weight_param_key": "n0__to____out__"
+            },
+            {
+              "src": "n0",
+              "dst": "n1",
+              "weight_param_key": "n0__to__n1"
+            },
+            {
+              "src": "n0",
+              "dst": "n2",
+              "weight_param_key": "n0__to__n2"
+            },
+            {
+              "src": "n1",
+              "dst": "__out__",
+              "weight_param_key": "n1__to____out__"
+            },
+            {
+              "src": "n2",
+              "dst": "__out__",
+              "weight_param_key": "n2__to____out__"
+            }
+          ],
+          "next_node_index": 4
+        },
+        "final_active_params": 20685,
+        "val_loss": 0.4767084629535675,
+        "val_accuracy": 0.814,
+        "test_loss": 0.47771969652175905,
+        "test_accuracy": 0.81075,
+        "test_exact_match": 0.134,
+        "delta_val_loss_add": 0.0016359951496124348,
+        "delta_val_loss_widen": 3.814697224768793e-09,
+        "delta_val_loss_prune": -0.0010592548847198624,
+        "prune_operator": "prune_node",
+        "mutation_events": [
+          {
+            "epoch": 4,
+            "operator": "add_node_random_init",
+            "val_loss_before": 0.47741283535957335,
+            "val_loss_after": 0.4790488305091858,
+            "delta_val_loss": 0.0016359951496124348,
+            "params_after": 22343,
+            "details": {
+              "new_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "topo_order": 500000,
+              "src": "__in__",
+              "dst": "__out__"
+            }
+          },
+          {
+            "epoch": 5,
+            "operator": "widen_node",
+            "val_loss_before": 0.47068946790695193,
+            "val_loss_after": 0.47068947172164916,
+            "delta_val_loss": 3.814697224768793e-09,
+            "params_after": 23119,
+            "details": {
+              "node_id": "n0",
+              "node_type": "low_rank_ffn",
+              "old_rank": 24,
+              "new_rank": 32,
+              "noise_std": 0.0
+            }
+          },
+          {
+            "epoch": 7,
+            "operator": "prune_node",
+            "val_loss_before": 0.46928091049194337,
+            "val_loss_after": 0.4682216556072235,
+            "delta_val_loss": -0.0010592548847198624,
+            "params_after": 20685,
+            "details": {
+              "pruned_node_id": "n3",
+              "node_type": "glu_mlp",
+              "rank": 16,
+              "age": 3,
+              "removed_edges": [
+                "__in____to__n3",
+                "n3__to____out__"
+              ]
+            }
+          }
+        ],
+        "node_utilities_epoch7": {
+          "n0": {
+            "node_id": "n0",
+            "activation_energy": 0.6935097773869833,
+            "activation_variance": 0.27581316729386646,
+            "grad_saliency": 1.6138010020464815e-05,
+            "out_weight": 2.537263333797455,
+            "ablation_delta": 0.0335252583026886,
+            "utility": 0.48068603984487024,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n1": {
+            "node_id": "n1",
+            "activation_energy": 0.38282938301563263,
+            "activation_variance": 0.05494476482272148,
+            "grad_saliency": 3.4425641388224903e-05,
+            "out_weight": 1.2314176559448242,
+            "ablation_delta": 0.08350744843482971,
+            "utility": 0.5255039149645567,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n2": {
+            "node_id": "n2",
+            "activation_energy": 0.5200994710127512,
+            "activation_variance": 0.23866795500119528,
+            "grad_saliency": 4.565958988678176e-05,
+            "out_weight": 1.2425332069396973,
+            "ablation_delta": 0.1774270087480545,
+            "utility": 0.8343222587231583,
+            "age": 7,
+            "samples_seen": 1
+          },
+          "n3": {
+            "node_id": "n3",
+            "activation_energy": 0.06801505945622921,
+            "activation_variance": 0.006127974910972019,
+            "grad_saliency": 1.7699430069721227e-06,
+            "out_weight": 0.9712145924568176,
+            "ablation_delta": -0.0012885257601737976,
+            "utility": 0.0,
+            "age": 3,
+            "samples_seen": 1
+          }
+        },
+        "params_trajectory": [
+          {
+            "epoch": 0,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 1,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 2,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 3,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 4,
+            "nodes": 3,
+            "active_params": 19909
+          },
+          {
+            "epoch": 5,
+            "nodes": 4,
+            "active_params": 22343
+          },
+          {
+            "epoch": 6,
+            "nodes": 4,
+            "active_params": 23119
+          },
+          {
+            "epoch": 7,
+            "nodes": 4,
+            "active_params": 23119
+          },
+          {
+            "epoch": 8,
+            "nodes": 3,
+            "active_params": 20685
+          },
+          {
+            "epoch": 9,
+            "nodes": 3,
+            "active_params": 20685
+          },
+          {
+            "epoch": 10,
+            "nodes": 3,
+            "active_params": 20685
+          }
+        ],
+        "val_loss_history": [
+          0.542672700881958,
+          0.5089014940261841,
+          0.4838529829978943,
+          0.47741283535957335,
+          0.47068946790695193,
+          0.46772646737098694,
+          0.46928091049194337,
+          0.4686490912437439,
+          0.464358553647995,
+          0.4767084629535675
+        ],
+        "train_wall_sec": 39.162189200000284,
+        "rss_mb": 219.36328125
+      }
+    }
+  }
+}
