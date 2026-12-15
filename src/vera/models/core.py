@@ -355,12 +355,18 @@ class RecursiveCore(nn.Module):
         u: torch.Tensor,
         attention_mask: torch.Tensor | None,
         t: int,
+        carry_states: dict[str, torch.Tensor] | None = None,
         **graph_kwargs: Any,
     ) -> torch.Tensor:
         """Execute one shared-weight recursive refinement step."""
         e_step = self._get_step_embedding(t, h_t.device)
         s_t = self.step_norm(h_t + u + e_step)
-        delta_h = self.graph(s_t, attention_mask, **graph_kwargs)
+        if carry_states is not None and getattr(self.graph, "has_causal_nodes", lambda: False)():
+            delta_h = self.graph(
+                s_t, attention_mask, carry_states=carry_states, **graph_kwargs
+            )
+        else:
+            delta_h = self.graph(s_t, attention_mask, **graph_kwargs)
 
         gate = torch.sigmoid(self.gate_proj(torch.cat([h_t, u], dim=-1)))
         h_tilde = h_t + self.damping * (gate * delta_h)
@@ -376,15 +382,18 @@ class RecursiveCore(nn.Module):
         u: torch.Tensor,
         attention_mask: torch.Tensor | None,
         num_steps: int,
+        carry_states: dict[str, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, list[torch.Tensor], list[torch.Tensor]]:
         """Unroll `num_steps` steps, returning final state, all states, and step residuals."""
         h_t = h_0
         states: list[torch.Tensor] = []
         residuals: list[torch.Tensor] = []
         mask_exp = attention_mask.float().unsqueeze(-1) if attention_mask is not None else None
+        if carry_states is None and getattr(self.graph, "has_causal_nodes", lambda: False)():
+            carry_states = {}
 
         for t in range(num_steps):
-            h_next = self.step(h_t, u, attention_mask, t)
+            h_next = self.step(h_t, u, attention_mask, t, carry_states=carry_states)
             if mask_exp is not None:
                 diff = ((h_next - h_t) * mask_exp).flatten(start_dim=1).norm(dim=-1)
                 base = (h_t * mask_exp).flatten(start_dim=1).norm(dim=-1) + 1e-6
