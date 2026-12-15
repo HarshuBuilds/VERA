@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import copy
 import csv
+from functools import lru_cache
+import hashlib
+import inspect
 import json
 import math
 import random
 import statistics
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -16,6 +20,8 @@ from typing import Any, Callable, Sequence
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
+
+import vera
 
 from vera.computation.halting import HaltingMode, normalize_halting_mode
 from vera.data.base import SyntheticTaskDataset, TaskBatch, collate_task_batch
@@ -69,6 +75,73 @@ def _load_vera_config(config: VERAConfig | str | Path) -> VERAConfig:
     return load_config(config)
 
 
+@lru_cache(maxsize=1)
+def _get_git_sha() -> str:
+    """Return current git HEAD commit SHA or 'unknown' if unavailable."""
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if proc.returncode == 0:
+            sha = proc.stdout.strip()
+            if sha:
+                return sha
+    except Exception:
+        pass
+    return "unknown"
+
+
+def _compute_config_sha256(cfg: VERAConfig) -> str:
+    """Compute canonical SHA-256 digest of a VERAConfig."""
+    raw = json.dumps(cfg.to_dict(), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _extract_dataset_sha256(dataloader: DataLoader[Any]) -> str:
+    """Extract DatasetManifest SHA-256 or compute canonical SHA-256 over dataset samples."""
+    ds = getattr(dataloader, "dataset", None)
+    if ds is None:
+        return ""
+    manifest = getattr(ds, "manifest", None)
+    if manifest is not None and getattr(manifest, "dataset_sha256", None):
+        return str(manifest.dataset_sha256)
+    direct_sha = getattr(ds, "dataset_sha256", None)
+    if direct_sha:
+        return str(direct_sha)
+    samples = getattr(ds, "samples", None)
+    if samples is not None:
+        hasher = hashlib.sha256()
+        for sample in samples:
+            triple = []
+            for key in ("inputs", "targets", "target_mask"):
+                val = sample.get(key)
+                if isinstance(val, torch.Tensor):
+                    val = val.detach().cpu().tolist()
+                triple.append(val)
+            encoded = json.dumps(triple, separators=(",", ":"), sort_keys=True)
+            hasher.update(encoded.encode("utf-8"))
+            hasher.update(b"\n")
+        return hasher.hexdigest()
+    return hashlib.sha256(str(len(ds)).encode("utf-8")).hexdigest()
+
+
+def _extract_dataset_manifests(loaders: dict[str, DataLoader[Any]]) -> dict[str, Any]:
+    """Extract per-split manifest metadata or SHA-256 digests from built DataLoaders."""
+    out: dict[str, Any] = {}
+    for split_name, loader in loaders.items():
+        ds = getattr(loader, "dataset", None)
+        manifest = getattr(ds, "manifest", None) if ds is not None else None
+        if manifest is not None and hasattr(manifest, "to_dict"):
+            out[split_name] = manifest.to_dict()
+        else:
+            out[split_name] = {"split": split_name, "dataset_sha256": _extract_dataset_sha256(loader)}
+    return out
+
+
 def _apply_overrides(
     cfg: VERAConfig,
     seed: int,
@@ -87,8 +160,14 @@ def _apply_overrides(
             run_cfg.data.train_samples = int(sample_overrides["train"])
         if "val" in sample_overrides:
             run_cfg.data.val_samples = int(sample_overrides["val"])
+        if "evo_val" in sample_overrides:
+            run_cfg.data.evo_val_samples = int(sample_overrides["evo_val"])
+        if "hparam_val" in sample_overrides:
+            run_cfg.data.hparam_val_samples = int(sample_overrides["hparam_val"])
         if "test" in sample_overrides:
             run_cfg.data.test_samples = int(sample_overrides["test"])
+        if "final_test" in sample_overrides:
+            run_cfg.data.final_test_samples = int(sample_overrides["final_test"])
         if "ood_test" in sample_overrides:
             run_cfg.data.ood_test_samples = int(sample_overrides["ood_test"])
     return run_cfg
@@ -271,16 +350,54 @@ def _execute_single_run(
     set_seed(seed)
     configure_cpu_threads(cfg.runtime.num_threads, cfg.runtime.interop_threads)
 
-    is_ood = task_name in OOD_SUPPORTED_TASKS
+    is_ood = task_name in OOD_SUPPORTED_TASKS or bool(cfg.data.five_split)
     spec = get_task_spec(task_name, profile=cfg.project.profile)
-    loaders = build_task_dataloaders(
-        task_name=task_name, config=cfg, seed=seed, ood=is_ood
+    loader_kwargs: dict[str, Any] = {
+        "task_name": task_name,
+        "config": cfg,
+        "seed": seed,
+        "ood": is_ood,
+    }
+    dl_params = inspect.signature(build_task_dataloaders).parameters
+    if "five_split" in dl_params:
+        loader_kwargs["five_split"] = bool(cfg.data.five_split)
+    if "v2_mode" in dl_params:
+        loader_kwargs["v2_mode"] = bool(cfg.data.v2_mode)
+    loaders = build_task_dataloaders(**loader_kwargs)
+
+    train_loader = loaders["train"]
+    if "evo_val" in loaders or "hparam_val" in loaders or "final_test" in loaders:
+        evo_val_loader: DataLoader[Any] | None = loaders.get(
+            "evo_val", loaders.get("val", loaders.get("hparam_val"))
+        )
+        val_loader = loaders.get("hparam_val", loaders.get("val", evo_val_loader))
+        test_loader = loaders.get("final_test", loaders.get("test"))
+        val_split_name = "hparam_val" if "hparam_val" in loaders else "val"
+        test_split_name = "final_test" if "final_test" in loaders else "test"
+    else:
+        evo_val_loader = None
+        val_loader = loaders["val"]
+        test_loader = loaders["test"]
+        val_split_name = "val"
+        test_split_name = "test"
+
+    dataset_manifests = _extract_dataset_manifests(loaders)
+    dataset_splits_sha256 = {
+        split_k: str(info.get("dataset_sha256", ""))
+        for split_k, info in dataset_manifests.items()
+    }
+    dataset_sha256 = dataset_splits_sha256.get(
+        test_split_name, next(iter(dataset_splits_sha256.values()), "")
     )
 
     init_params = count_active_params(model)
-    graph_obj = getattr(model, "graph", None)
-    init_nodes = len(graph_obj.nodes) if graph_obj is not None else 0
-    init_edges = len(graph_obj.edge_weights) if graph_obj is not None else 0
+    init_graph = getattr(model, "graph", None)
+    init_nodes = len(init_graph.nodes) if init_graph is not None and hasattr(init_graph, "nodes") else 0
+    init_edges = (
+        len(init_graph.edge_weights)
+        if init_graph is not None and hasattr(init_graph, "edge_weights")
+        else 0
+    )
 
     with tempfile.TemporaryDirectory(prefix="vera_bench_") as tmp_dir:
         ckpt_target_dir = str(checkpoints_dir) if save_checkpoints and checkpoints_dir else tmp_dir
@@ -305,16 +422,22 @@ def _execute_single_run(
             contribution_tracker=tracker,
             track_every_n_batches=8,
         )
+        trainer.dataset_manifests = dataset_manifests
 
         t0 = time.perf_counter()
-        train_metrics = trainer.fit(loaders["train"], loaders["val"], epochs=cfg.training.epochs)
+        train_metrics = trainer.fit(
+            train_loader,
+            val_loader,
+            epochs=cfg.training.epochs,
+            evo_val_loader=evo_val_loader,
+        )
         train_wall_sec = time.perf_counter() - t0
 
     val_rep: EvalReport = evaluator.evaluate(
-        model, loaders["val"], spec, split="val", halting_mode=eval_halting_mode
+        model, val_loader, spec, split=val_split_name, halting_mode=eval_halting_mode
     )
     test_rep: EvalReport = evaluator.evaluate(
-        model, loaders["test"], spec, split="test", halting_mode=eval_halting_mode
+        model, test_loader, spec, split=test_split_name, halting_mode=eval_halting_mode
     )
 
     ood_rep: EvalReport | None = None
@@ -330,14 +453,28 @@ def _execute_single_run(
         )
 
     final_params = count_active_params(model)
-    final_nodes = len(graph_obj.nodes) if graph_obj is not None else 0
-    final_edges = len(graph_obj.edge_weights) if graph_obj is not None else 0
+    # Audit A4 fix: always resolve model.graph dynamically after training/rollbacks.
+    curr_graph = getattr(model, "graph", None)
+    final_nodes = len(curr_graph.nodes) if curr_graph is not None and hasattr(curr_graph, "nodes") else 0
+    final_edges = (
+        len(curr_graph.edge_weights)
+        if curr_graph is not None and hasattr(curr_graph, "edge_weights")
+        else 0
+    )
     evo_hist = list(train_metrics.evolution_history)
 
     return {
         "task": task_name,
         "variant": variant_name,
         "seed": int(seed),
+        "vera_version": vera.__version__,
+        "git_sha": _get_git_sha(),
+        "config_sha256": _compute_config_sha256(cfg),
+        "dataset_sha256": dataset_sha256,
+        "dataset_splits_sha256": dataset_splits_sha256,
+        "five_split": bool(cfg.data.five_split),
+        "val_split": val_split_name,
+        "test_split": test_split_name,
         "best_epoch": int(train_metrics.best_epoch),
         "val_loss": float(val_rep.loss),
         "val_accuracy": float(val_rep.primary_metric),
@@ -498,6 +635,10 @@ class BenchmarkRunner:
         summary = {
             "metadata": {
                 "profile": self.base_config.project.profile,
+                "vera_version": vera.__version__,
+                "git_sha": _get_git_sha(),
+                "config_sha256": _compute_config_sha256(self.base_config),
+                "five_split": bool(self.base_config.data.five_split),
                 "tasks": list(tasks),
                 "models": list(models),
                 "seeds": [int(s) for s in seeds],
@@ -515,7 +656,17 @@ class BenchmarkRunner:
         json_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         _write_csv(aggregated, csv_path)
         flat_runs = [
-            {k: v for k, v in r.items() if k not in {"history", "evolution_history", "steps_histogram"}}
+            {
+                k: v
+                for k, v in r.items()
+                if k
+                not in {
+                    "history",
+                    "evolution_history",
+                    "steps_histogram",
+                    "dataset_splits_sha256",
+                }
+            }
             for r in runs
         ]
         _write_csv(flat_runs, runs_csv_path)
@@ -663,6 +814,10 @@ class AblationRunner:
         summary = {
             "metadata": {
                 "profile": self.base_config.project.profile,
+                "vera_version": vera.__version__,
+                "git_sha": _get_git_sha(),
+                "config_sha256": _compute_config_sha256(self.base_config),
+                "five_split": bool(self.base_config.data.five_split),
                 "tasks": list(tasks),
                 "ablations": list(ablations),
                 "seeds": [int(s) for s in seeds],
