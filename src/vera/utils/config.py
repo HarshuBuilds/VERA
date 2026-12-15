@@ -334,7 +334,16 @@ class VERAConfig:
             )
         if not (1 <= g.default_rank <= g.max_rank):
             raise ValueError("Graph rank must satisfy 1 <= default_rank <= max_rank.")
-        valid_types = {"low_rank_ffn", "glu_mlp", "token_conv_mix", "global_ctx_mix"}
+        valid_types = {
+            "low_rank_ffn",
+            "glu_mlp",
+            "token_conv_mix",
+            "global_ctx_mix",
+            "causal_gated",
+            "causal_gru",
+            "causal_conv_scan",
+            "causal_bidir",
+        }
         for node_type in (*g.init_node_types, *g.allowed_node_types):
             if node_type not in valid_types:
                 raise ValueError(f"Unsupported node type: {node_type!r}")
