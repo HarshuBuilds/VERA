@@ -28,14 +28,18 @@ model:
     max_rank: 48
     init_node_types:
       - low_rank_ffn
-      - token_conv_mix
+      - causal_bidir
       - global_ctx_mix
       - glu_mlp
     allowed_node_types:
       - low_rank_ffn
-      - glu_mlp
-      - token_conv_mix
+      - causal_bidir
       - global_ctx_mix
+      - glu_mlp
+      - causal_gated
+      - causal_gru
+      - token_conv_mix
+      - causal_conv_scan
   budget:
     min_active_params: 10000
     target_active_params: 60000
