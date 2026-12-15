@@ -121,6 +121,11 @@ class ComputationConfig:
     ponder_beta: float = 0.01
     ponder_cdf_threshold: float = 0.90
     confidence_threshold: float = 0.85
+    decouple_step_embed: bool = True
+    confidence_margin_threshold: float = 0.70
+    entropy_threshold: float = 0.35
+    multistep_supervision: bool = False
+    multistep_weight: float = 0.25
 
 
 @dataclass
@@ -362,7 +367,7 @@ class VERAConfig:
             )
 
         c = self.computation
-        if c.halting_mode not in {"fixed", "convergence", "ponder", "hybrid"}:
+        if c.halting_mode not in {"fixed", "convergence", "ponder", "hybrid", "confidence"}:
             raise ValueError(f"Invalid halting_mode: {c.halting_mode!r}")
         if not (1 <= c.t_min <= c.t_max <= c.ood_t_max):
             raise ValueError("Recursion bounds must satisfy 1 <= t_min <= t_max <= ood_t_max.")
@@ -370,6 +375,12 @@ class VERAConfig:
             raise ValueError("t_max and ood_t_max must not exceed model.max_step_embed.")
         if not (0.0 < c.ponder_cdf_threshold <= 1.0) or not (0.0 < c.confidence_threshold <= 1.0):
             raise ValueError("Halting thresholds must be in (0, 1].")
+        if not (0.0 <= c.confidence_margin_threshold <= 1.0):
+            raise ValueError("computation.confidence_margin_threshold must be in [0, 1].")
+        if not (0.0 <= c.entropy_threshold <= 1.0):
+            raise ValueError("computation.entropy_threshold must be in [0, 1].")
+        if c.multistep_weight < 0.0:
+            raise ValueError("computation.multistep_weight must be >= 0.")
 
         uw = self.evolution.utility_weights
         util_sum = uw.activity + uw.grad_saliency + uw.ablation_delta + uw.out_weight
