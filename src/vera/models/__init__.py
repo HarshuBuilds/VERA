@@ -8,6 +8,7 @@ from vera.models.baselines import (
     StaticRecursiveModel,
     UnrolledResNet,
 )
+from vera.models.causal import CausalNode
 from vera.models.core import (
     Decoder,
     Encoder,
@@ -39,6 +40,7 @@ __all__ = [
     "Decoder",
     "StaticResidualBlock",
     "RecursiveCore",
+    "CausalNode",
     "ModelOutput",
     "StaticRecursiveModel",
     "MLPBaseline",
