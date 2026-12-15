@@ -25,6 +25,11 @@ class NodeMetrics:
     utility: float = 0.0
     age: int = 0
     samples_seen: int = 0
+    historical_contribution: float = 0.0
+    edge_flow: float = 0.0
+    step_variance: float = 0.0
+    cost_adjusted_utility: float = 0.0
+    param_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize metrics to a JSON-safe dictionary."""
@@ -33,7 +38,7 @@ class NodeMetrics:
 
 @dataclass
 class EdgeMetrics:
-    """Rolling magnitude and gradient saliency metrics for a directed edge."""
+    """Rolling magnitude, gradient saliency, and flow utilization for a directed edge."""
 
     src: str
     dst: str
@@ -41,6 +46,8 @@ class EdgeMetrics:
     weight_abs: float = 0.0
     grad_saliency: float = 0.0
     samples_seen: int = 0
+    utilization: float = 0.0
+    alignment: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize edge metrics to a JSON-safe dictionary."""
@@ -77,13 +84,18 @@ def _minmax_normalize(values: dict[str, float], eps: float = 1e-8) -> dict[str, 
 
 
 class ContributionTracker:
-    """Tracks EMA node/edge activity, Taylor saliency, and ablation utility U(v)."""
+    """Tracks EMA node/edge activity, variance, Taylor saliency, flow, and utility U(v)."""
 
     def __init__(
         self,
         ema_decay: float = 0.95,
         utility_weights: UtilityWeightsConfig | Mapping[str, float] | None = None,
         eps: float = 1e-8,
+        variance_weight: float = 0.15,
+        step_variance_weight: float = 0.10,
+        flow_weight: float = 0.10,
+        history_weight: float = 0.15,
+        cost_penalty_alpha: float = 0.10,
     ) -> None:
         if not (0.0 <= ema_decay < 1.0):
             raise ValueError(f"ema_decay must be in [0, 1), got {ema_decay}")
@@ -92,8 +104,14 @@ class ContributionTracker:
         self.beta_act, self.beta_grad, self.beta_ablate, self.beta_out = _resolve_utility_weights(
             utility_weights
         )
+        self.variance_weight = float(variance_weight)
+        self.step_variance_weight = float(step_variance_weight)
+        self.flow_weight = float(flow_weight)
+        self.history_weight = float(history_weight)
+        self.cost_penalty_alpha = float(cost_penalty_alpha)
         self.node_metrics: dict[str, NodeMetrics] = {}
         self.edge_metrics: dict[str, EdgeMetrics] = {}
+        self._utility_updates: int = 0
 
     def _ema(self, prev: float, obs: float, seen: int) -> float:
         if seen <= 0:
@@ -118,15 +136,21 @@ class ContributionTracker:
 
     def _sync_out_weights_and_ages(self, graph: ComputationalGraph) -> None:
         out_sums: dict[str, float] = {nid: 0.0 for nid in graph.nodes.keys()}
+        out_flows: dict[str, float] = {nid: 0.0 for nid in graph.nodes.keys()}
         for key, param in graph.edge_weights.items():
             src, _ = parse_edge_key(key)
             if src in out_sums:
-                out_sums[src] += float(param.detach().abs().item())
+                w_abs = float(param.detach().abs().item())
+                out_sums[src] += w_abs
+                em = self.edge_metrics.get(key)
+                out_flows[src] += em.utilization if (em is not None and em.samples_seen > 0) else w_abs
 
         for nid, node in graph.nodes.items():
             nm = self.node_metrics.setdefault(nid, NodeMetrics(node_id=nid))
             nm.out_weight = out_sums.get(nid, 0.0)
+            nm.edge_flow = out_flows.get(nid, 0.0)
             nm.age = int(node.age)
+            nm.param_count = int(node.param_count()) if hasattr(node, "param_count") else 0
 
     def prune_stale_entries(self, graph: ComputationalGraph) -> None:
         """Remove tracked metrics for nodes or edges no longer present in `graph`."""
@@ -140,6 +164,35 @@ class ContributionTracker:
             if key not in active_edges:
                 del self.edge_metrics[key]
 
+    @staticmethod
+    def _compute_masked_energy_and_var(o_det: Tensor, mask: Tensor | None, d_sqrt: float) -> tuple[float, float]:
+        if mask is not None:
+            m_exp = mask.to(device=o_det.device, dtype=o_det.dtype).unsqueeze(-1)
+            masked = o_det * m_exp
+            valid_pos = m_exp.sum().clamp(min=1.0)
+            l2_pos = masked.norm(dim=-1) / d_sqrt
+            energy = float((l2_pos.sum() / valid_pos).item())
+
+            if o_det.shape[1] > 1:
+                seq_valid = m_exp.sum(dim=1, keepdim=True).clamp(min=1.0)
+                mean_pos = masked.sum(dim=1, keepdim=True) / seq_valid
+                diff_sq = ((masked - mean_pos) * m_exp).pow(2)
+                var_val = float((diff_sq.sum() / (valid_pos * max(1, o_det.shape[-1]))).item())
+            elif o_det.shape[0] > 1:
+                var_val = float(masked.var(dim=0, unbiased=False).mean().item())
+            else:
+                var_val = 0.0
+            return energy, var_val
+
+        energy = float((o_det.norm(dim=-1) / d_sqrt).mean().item())
+        if o_det.shape[1] > 1:
+            var_val = float(o_det.var(dim=1, unbiased=False).mean().item())
+        elif o_det.shape[0] > 1:
+            var_val = float(o_det.var(dim=0, unbiased=False).mean().item())
+        else:
+            var_val = 0.0
+        return energy, var_val
+
     def step_ema(
         self,
         graph: ComputationalGraph,
@@ -151,6 +204,16 @@ class ContributionTracker:
         self._sync_out_weights_and_ages(graph)
 
         with torch.no_grad():
+            node_step_energies: dict[str, float] = {}
+            in_outs = self._get_recorded_outputs(graph, INPUT_NODE)
+            if in_outs:
+                d_sqrt_in = float(max(1, graph.hidden_dim)) ** 0.5
+                in_energies = [
+                    self._compute_masked_energy_and_var(o.detach(), mask, d_sqrt_in)[0]
+                    for o in in_outs
+                ]
+                node_step_energies[INPUT_NODE] = sum(in_energies) / len(in_energies)
+
             for nid, node in graph.nodes.items():
                 outputs = self._get_recorded_outputs(graph, nid)
                 if not outputs:
@@ -164,25 +227,9 @@ class ContributionTracker:
 
                 for out_t in outputs:
                     o_det = out_t.detach()
-                    if mask is not None:
-                        m_exp = mask.to(device=o_det.device, dtype=o_det.dtype).unsqueeze(-1)
-                        masked = o_det * m_exp
-                        valid_pos = m_exp.sum().clamp(min=1.0)
-                        l2_pos = masked.norm(dim=-1) / d_sqrt
-                        energies.append(float((l2_pos.sum() / valid_pos).item()))
-
-                        # Compute variance across valid sequence positions per sample/channel.
-                        seq_valid = m_exp.sum(dim=1, keepdim=True).clamp(min=1.0)
-                        mean_pos = masked.sum(dim=1, keepdim=True) / seq_valid
-                        diff_sq = ((masked - mean_pos) * m_exp).pow(2)
-                        var_val = diff_sq.sum() / (valid_pos * max(1, o_det.shape[-1]))
-                        variances.append(float(var_val.item()))
-                    else:
-                        energies.append(float((o_det.norm(dim=-1) / d_sqrt).mean().item()))
-                        if o_det.shape[1] > 1:
-                            variances.append(float(o_det.var(dim=1, unbiased=False).mean().item()))
-                        else:
-                            variances.append(0.0)
+                    e_val, v_val = self._compute_masked_energy_and_var(o_det, mask, d_sqrt)
+                    energies.append(e_val)
+                    variances.append(v_val)
 
                     if loss_computed and out_t.grad is not None:
                         g_det = out_t.grad.detach()
@@ -196,8 +243,24 @@ class ContributionTracker:
 
                 obs_energy = sum(energies) / len(energies)
                 obs_var = sum(variances) / len(variances)
+                node_step_energies[nid] = obs_energy
+
+                if len(outputs) > 1:
+                    stacked = torch.stack([o.detach() for o in outputs], dim=0)
+                    step_var_t = stacked.var(dim=0, unbiased=False)
+                    if mask is not None:
+                        m_exp = mask.to(device=stacked.device, dtype=stacked.dtype).unsqueeze(-1)
+                        obs_step_var = float(
+                            ((step_var_t * m_exp).sum() / (m_exp.sum().clamp(min=1.0) * max(1, stacked.shape[-1]))).item()
+                        )
+                    else:
+                        obs_step_var = float(step_var_t.mean().item())
+                else:
+                    obs_step_var = 0.0
+
                 nm.activation_energy = self._ema(nm.activation_energy, obs_energy, nm.samples_seen)
                 nm.activation_variance = self._ema(nm.activation_variance, obs_var, nm.samples_seen)
+                nm.step_variance = self._ema(nm.step_variance, obs_step_var, nm.samples_seen)
                 if grad_saliencies:
                     obs_grad = sum(grad_saliencies) / len(grad_saliencies)
                     nm.grad_saliency = self._ema(nm.grad_saliency, obs_grad, nm.samples_seen)
@@ -210,10 +273,19 @@ class ContributionTracker:
                 )
                 w_abs = float(param.detach().abs().item())
                 em.weight_abs = self._ema(em.weight_abs, w_abs, em.samples_seen)
+                src_energy = node_step_energies.get(
+                    src,
+                    self.node_metrics[src].activation_energy if src in self.node_metrics else 1.0,
+                )
+                obs_flow = w_abs * max(0.0, src_energy)
+                em.utilization = self._ema(em.utilization, obs_flow, em.samples_seen)
                 if loss_computed and param.grad is not None:
                     e_grad = float((param.grad.detach() * param.detach()).abs().item())
                     em.grad_saliency = self._ema(em.grad_saliency, e_grad, em.samples_seen)
+                    em.alignment = self._ema(em.alignment, e_grad, em.samples_seen)
                 em.samples_seen += 1
+
+        self._sync_out_weights_and_ages(graph)
 
     def compute_ablation_deltas(
         self,
@@ -237,7 +309,7 @@ class ContributionTracker:
         graph: ComputationalGraph,
         val_ablation_fn: Callable[[str | None], float] | None = None,
     ) -> dict[str, NodeMetrics]:
-        """Compute composite utility score U(v) across all active nodes in `graph`."""
+        """Compute multi-signal structural utility U(v) across all active nodes in `graph`."""
         self.prune_stale_entries(graph)
         self._sync_out_weights_and_ages(graph)
 
@@ -249,25 +321,128 @@ class ContributionTracker:
             return {}
 
         act_raw = {nid: self.node_metrics[nid].activation_energy for nid in node_ids}
+        var_raw = {nid: self.node_metrics[nid].activation_variance for nid in node_ids}
+        step_var_raw = {nid: self.node_metrics[nid].step_variance for nid in node_ids}
         grad_raw = {nid: self.node_metrics[nid].grad_saliency for nid in node_ids}
         ablate_raw = {nid: max(0.0, self.node_metrics[nid].ablation_delta) for nid in node_ids}
         out_raw = {nid: self.node_metrics[nid].out_weight for nid in node_ids}
+        flow_raw = {
+            nid: (
+                self.node_metrics[nid].edge_flow
+                if self.node_metrics[nid].edge_flow > 0.0
+                else self.node_metrics[nid].out_weight
+            )
+            for nid in node_ids
+        }
 
         act_norm = _minmax_normalize(act_raw, self.eps)
+        var_norm = _minmax_normalize(var_raw, self.eps)
+        step_var_norm = _minmax_normalize(step_var_raw, self.eps)
         grad_norm = _minmax_normalize(grad_raw, self.eps)
         ablate_norm = _minmax_normalize(ablate_raw, self.eps)
         out_norm = _minmax_normalize(out_raw, self.eps)
+        flow_norm = _minmax_normalize(flow_raw, self.eps)
+
+        any_var_signal = max(var_raw.values()) > 1e-8
+        any_step_var = max(step_var_raw.values()) > 1e-8
+        any_grad = max(grad_raw.values()) > 1e-8
+        any_ablate = max(ablate_raw.values()) > 1e-8
+
+        mean_params = sum(max(1, self.node_metrics[nid].param_count) for nid in node_ids) / len(node_ids)
 
         for nid in node_ids:
-            u_val = (
-                self.beta_act * act_norm[nid]
+            nm = self.node_metrics[nid]
+            # Modulate raw activation energy by content variance when variance telemetry exists,
+            # so constant / non-informative high-magnitude outputs do not masquerade as useful.
+            effective_act = (
+                act_norm[nid] * (0.25 + 0.75 * var_norm[nid])
+                if any_var_signal
+                else act_norm[nid]
+            )
+
+            base_score = (
+                self.beta_act * effective_act
                 + self.beta_grad * grad_norm[nid]
                 + self.beta_ablate * ablate_norm[nid]
                 + self.beta_out * out_norm[nid]
             )
-            self.node_metrics[nid].utility = float(u_val)
+            extra_weight = (
+                (self.variance_weight if any_var_signal else 0.0)
+                + (self.step_variance_weight if any_step_var else 0.0)
+                + self.flow_weight
+            )
+            extra_score = (
+                (self.variance_weight * var_norm[nid] if any_var_signal else 0.0)
+                + (self.step_variance_weight * step_var_norm[nid] if any_step_var else 0.0)
+                + self.flow_weight * flow_norm[nid]
+            )
+            base_weight = self.beta_act + self.beta_grad + self.beta_ablate + self.beta_out
+            instant_u = (base_score + extra_score) / max(self.eps, base_weight + extra_weight)
 
+            # Attenuate merely-active nodes that carry negligible variance, gradient, and ablation delta
+            # relative to peers in the graph.
+            if (any_var_signal or any_grad or any_ablate) and nm.samples_seen > 0:
+                informative = (
+                    (var_raw[nid] > 1e-7)
+                    or (step_var_raw[nid] > 1e-7)
+                    or (grad_raw[nid] > 1e-7)
+                    or (ablate_raw[nid] > 1e-7)
+                )
+                if not informative:
+                    instant_u *= 0.25
+
+            prev_hist = nm.historical_contribution
+            nm.historical_contribution = self._ema(prev_hist, instant_u, self._utility_updates)
+            if self._utility_updates > 0 and self.history_weight > 0.0:
+                u_val = (1.0 - self.history_weight) * instant_u + self.history_weight * nm.historical_contribution
+            else:
+                u_val = instant_u
+
+            nm.utility = float(u_val)
+            rel_cost = max(0.0, (max(1, nm.param_count) / max(1.0, mean_params)) - 1.0)
+            nm.cost_adjusted_utility = float(u_val / (1.0 + self.cost_penalty_alpha * rel_cost))
+
+        self._utility_updates += 1
         return {nid: self.node_metrics[nid] for nid in node_ids}
+
+    def compute_edge_utilities(self, graph: ComputationalGraph) -> dict[str, EdgeMetrics]:
+        """Synchronize and return tracked EdgeMetrics for active edges in `graph`."""
+        self.prune_stale_entries(graph)
+        for key, param in graph.edge_weights.items():
+            src, dst = parse_edge_key(key)
+            em = self.edge_metrics.setdefault(
+                key, EdgeMetrics(src=src, dst=dst, edge_key=key)
+            )
+            if em.samples_seen == 0:
+                em.weight_abs = float(param.detach().abs().item())
+                em.utilization = em.weight_abs
+        return {key: self.edge_metrics[key] for key in graph.edge_weights.keys()}
+
+    def summary(self, graph: ComputationalGraph) -> dict[str, float]:
+        """Return compact node/edge utility summary for telemetry and controllers."""
+        scores = self.compute_utility_scores(graph)
+        if not scores:
+            return {
+                "min_utility": 0.0,
+                "mean_utility": 0.0,
+                "max_utility": 0.0,
+                "min_cost_adjusted_utility": 0.0,
+                "mean_grad_saliency": 0.0,
+                "mean_step_variance": 0.0,
+            }
+        vals = [nm.utility for nm in scores.values()]
+        cost_vals = [nm.cost_adjusted_utility for nm in scores.values()]
+        grads = [nm.grad_saliency for nm in scores.values()]
+        svars = [nm.step_variance for nm in scores.values()]
+        n = float(len(scores))
+        return {
+            "min_utility": min(vals),
+            "mean_utility": sum(vals) / n,
+            "max_utility": max(vals),
+            "min_cost_adjusted_utility": min(cost_vals),
+            "mean_grad_saliency": sum(grads) / n,
+            "mean_step_variance": sum(svars) / n,
+        }
 
     def compute_edge_alignments(
         self, graph: ComputationalGraph
