@@ -90,6 +90,7 @@ class BudgetConfig:
     min_active_params: int = 10000
     target_active_params: int = 60000
     max_params: int = 100000
+    baseline_hidden_dim: int | None = None
 
 
 @dataclass
@@ -100,6 +101,7 @@ class ModelConfig:
     damping: float = 0.5
     max_step_embed: int = 64
     pos_encoding: str = "sinusoidal"
+    resnet_expansion: int | None = None
     graph: GraphConfig = field(default_factory=GraphConfig)
     budget: BudgetConfig = field(default_factory=BudgetConfig)
 
@@ -189,12 +191,17 @@ class TrainingConfig:
 
 @dataclass
 class DataConfig:
-    """Synthetic dataset split sizes."""
+    """Synthetic dataset split sizes and V2 5-split options."""
 
     train_samples: int = 2000
     val_samples: int = 500
     test_samples: int = 500
     ood_test_samples: int = 500
+    five_split: bool = False
+    v2_mode: bool = False
+    evo_val_samples: int = 300
+    hparam_val_samples: int = 300
+    final_test_samples: int = 500
 
 
 @dataclass
@@ -243,7 +250,15 @@ class VERAConfig:
         model_raw = dict(raw.get("model") or {})
         _check_unknown_keys(
             model_raw,
-            {"hidden_dim", "damping", "max_step_embed", "pos_encoding", "graph", "budget"},
+            {
+                "hidden_dim",
+                "damping",
+                "max_step_embed",
+                "pos_encoding",
+                "resnet_expansion",
+                "graph",
+                "budget",
+            },
             "model",
         )
         graph_cfg = _build_dataclass(GraphConfig, model_raw.pop("graph", None), "model.graph")
@@ -305,6 +320,12 @@ class VERAConfig:
             raise ValueError(f"model.damping must be in (0, 1], got {self.model.damping}")
         if self.model.max_step_embed < 1:
             raise ValueError("model.max_step_embed must be >= 1.")
+        if self.model.resnet_expansion is not None and not (
+            1 <= int(self.model.resnet_expansion) <= 4
+        ):
+            raise ValueError(
+                f"model.resnet_expansion must be in [1, 4], got {self.model.resnet_expansion}"
+            )
 
         g = self.model.graph
         if not (1 <= g.min_nodes <= g.init_nodes <= g.max_nodes <= 16):
@@ -325,6 +346,10 @@ class VERAConfig:
             raise ValueError(
                 "Parameter budget must satisfy "
                 "0 < min_active_params <= target_active_params <= max_params <= 250000."
+            )
+        if b.baseline_hidden_dim is not None and not (4 <= int(b.baseline_hidden_dim) <= 128):
+            raise ValueError(
+                f"model.budget.baseline_hidden_dim must be in [4, 128], got {b.baseline_hidden_dim}"
             )
 
         c = self.computation
@@ -347,7 +372,18 @@ class VERAConfig:
             raise ValueError("Invalid training hyperparameters.")
 
         d = self.data
-        if min(d.train_samples, d.val_samples, d.test_samples, d.ood_test_samples) < 1:
+        if (
+            min(
+                d.train_samples,
+                d.val_samples,
+                d.test_samples,
+                d.ood_test_samples,
+                d.evo_val_samples,
+                d.hparam_val_samples,
+                d.final_test_samples,
+            )
+            < 1
+        ):
             raise ValueError("All data split sample counts must be >= 1.")
 
 
@@ -362,6 +398,10 @@ class SuiteMetaConfig:
     output_dir: str = "results"
     figures_dir: str = "results/figures"
     tables_dir: str = "results/tables"
+    v2_mode: bool = False
+    five_split: bool = False
+    max_params: int | None = None
+    preferred_active_params: int | None = None
 
 
 @dataclass
@@ -374,16 +414,21 @@ class TaskEntryConfig:
     output_dim: int
     primary_metric: str
     secondary_metrics: list[str] = field(default_factory=list)
+    benchmark_id: str | None = None
     seq_len_range: list[int] | None = None
     ood_lengths: list[int] | None = None
     payload_len_range: list[int] | None = None
     ood_payload_lengths: list[int] | None = None
     modulus: int | None = None
     num_terms_range: list[int] | None = None
+    ood_num_terms_range: list[int] | None = None
     include_tabular_two_arg: bool | None = None
     hard_negative_ratio: float | None = None
     grid_size_small: list[int] | None = None
     grid_size_medium: list[int] | None = None
+    ood_grid_sizes: list[list[int]] | None = None
+    regimes: list[str] | None = None
+    pass_targets: dict[str, Any] | None = None
 
 
 @dataclass
@@ -396,6 +441,8 @@ class ModelEntryConfig:
     depth: int | None = None
     param_match_tolerance: float | None = None
     num_blocks: int | None = None
+    resnet_expansion: int | None = None
+    baseline_hidden_dim: int | None = None
     t_fixed: int | None = None
     num_layers: int | None = None
     bidirectional: bool | None = None
@@ -412,6 +459,8 @@ class AblationEntryConfig:
     selection_policy: str | None = None
     disable_pruning: bool | None = None
     t_fixed: int | None = None
+    controller_type: str | None = None
+    curriculum_enabled: bool | None = None
 
 
 @dataclass
