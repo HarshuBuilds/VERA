@@ -5,27 +5,55 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+import warnings
 
 import torch
 import torch.nn as nn
 
 import vera
 from vera.data.base import TaskSpec
-from vera.models.baselines import MLPBaseline, StaticRecursiveModel, UnrolledResNet
+from vera.models.baselines import (
+    MLPBaseline,
+    SmallGRUBaseline,
+    SmallTransformerBaseline,
+    StaticRecursiveModel,
+    UnrolledResNet,
+)
 from vera.utils.config import VERAConfig
 from vera.utils.profiling import count_active_params, count_total_params
 from vera.utils.seed import get_rng_state, set_rng_state
 
-CHECKPOINT_SCHEMA_VERSION = "1.0"
+CHECKPOINT_SCHEMA_VERSION = "2.0"
+SUPPORTED_SCHEMA_VERSIONS = {"1.0", "2.0"}
+_LEGACY_V1_OPTIONAL_MISSING_PREFIXES = ("halting_controller.halting_head.",)
 
 
 def _extract_model_kwargs(model: nn.Module) -> dict[str, Any]:
-    """Capture constructor metadata needed to rebuild Phase 1 models from a checkpoint."""
+    """Capture constructor metadata needed to rebuild models from a checkpoint."""
     kwargs: dict[str, Any] = {}
-    for attr in ("hidden_dim", "t_steps", "depth", "num_blocks", "damping", "task_mode"):
+    for attr in (
+        "hidden_dim",
+        "t_steps",
+        "depth",
+        "num_blocks",
+        "damping",
+        "task_mode",
+        "expansion",
+        "gru_hidden_dim",
+        "bidirectional",
+        "num_layers",
+        "dropout",
+    ):
         if hasattr(model, attr):
             val = getattr(model, attr)
             kwargs[attr] = val.value if hasattr(val, "value") else val
+    if hasattr(model, "halting_mode"):
+        hm = getattr(model, "halting_mode")
+        kwargs["halting_mode"] = hm.value if hasattr(hm, "value") else hm
+    if hasattr(model, "num_heads"):
+        kwargs["nhead"] = int(getattr(model, "num_heads"))
+    if hasattr(model, "ffn_dim"):
+        kwargs["ff_dim"] = int(getattr(model, "ffn_dim"))
     input_adapter = getattr(model, "input_adapter", None)
     if input_adapter is not None:
         for attr in ("input_kind", "vocab_size", "input_dim", "pos_mode"):
@@ -42,6 +70,26 @@ def _extract_model_kwargs(model: nn.Module) -> dict[str, Any]:
         first_linear = core_block.net[1] if len(core_block.net) > 1 else None
         if isinstance(first_linear, nn.Linear) and "hidden_dim" in kwargs:
             kwargs["expansion"] = max(1, first_linear.out_features // int(kwargs["hidden_dim"]))
+    blocks = getattr(model, "blocks", None)
+    if isinstance(blocks, nn.ModuleList) and len(blocks) > 0:
+        first_block = blocks[0]
+        if (
+            "expansion" not in kwargs
+            and hasattr(first_block, "ffn_in")
+            and isinstance(first_block.ffn_in, nn.Linear)
+            and "hidden_dim" in kwargs
+        ):
+            kwargs["expansion"] = max(
+                1, first_block.ffn_in.out_features // int(kwargs["hidden_dim"])
+            )
+        if (
+            "ff_dim" not in kwargs
+            and hasattr(first_block, "ffn")
+            and isinstance(first_block.ffn, nn.Sequential)
+            and len(first_block.ffn) > 0
+            and isinstance(first_block.ffn[0], nn.Linear)
+        ):
+            kwargs["ff_dim"] = int(first_block.ffn[0].out_features)
     return kwargs
 
 
@@ -164,6 +212,26 @@ def _instantiate_model_from_payload(
             config,
             num_blocks=mk.get("num_blocks"),
             hidden_dim=mk.get("hidden_dim"),
+            expansion=mk.get("expansion"),
+        )
+    if model_type == "SmallGRUBaseline":
+        return SmallGRUBaseline.from_task_spec(
+            task_spec,
+            config,
+            num_layers=int(mk.get("num_layers", 2)),
+            bidirectional=bool(mk.get("bidirectional", True)),
+            hidden_dim=mk.get("hidden_dim"),
+            gru_hidden_dim=mk.get("gru_hidden_dim"),
+        )
+    if model_type == "SmallTransformerBaseline":
+        return SmallTransformerBaseline.from_task_spec(
+            task_spec,
+            config,
+            num_layers=int(mk.get("num_layers", 2)),
+            num_heads=int(mk.get("nhead", mk.get("num_heads", 4))),
+            hidden_dim=mk.get("hidden_dim"),
+            ffn_dim=mk.get("ff_dim", mk.get("ffn_dim")),
+            dropout=float(mk.get("dropout", 0.0)),
         )
     if model_type == "VERAModel":
         from vera.models.vera_model import VERAModel
@@ -173,6 +241,7 @@ def _instantiate_model_from_payload(
             config,
             topology=payload.get("topology"),
             t_steps=mk.get("t_steps"),
+            halting_mode=mk.get("halting_mode"),
         )
     raise ValueError(
         f"Cannot automatically instantiate model_type={model_type!r}; "
@@ -194,8 +263,10 @@ def save_checkpoint(
     evolution_history: list[dict[str, Any]] | None = None,
     topology: dict[str, Any] | None = None,
     include_rng: bool = True,
+    curriculum_state: dict[str, Any] | None = None,
+    dataset_manifests: dict[str, Any] | None = None,
 ) -> Path:
-    """Save a self-contained VERA checkpoint following schema v1.0."""
+    """Save a self-contained VERA checkpoint following schema v2.0."""
     ckpt_path = Path(path)
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -222,6 +293,8 @@ def save_checkpoint(
         "best_val_metric": float(best_val_metric),
         "evolution_history": list(evolution_history or []),
         "metrics_history": dict(metrics_history or {}),
+        "curriculum_state": curriculum_state,
+        "dataset_manifests": dataset_manifests,
         "rng_state": get_rng_state() if include_rng else None,
     }
 
@@ -245,10 +318,10 @@ def load_checkpoint(
 
     payload = torch.load(ckpt_path, map_location=map_location, weights_only=False)
     schema_ver = payload.get("schema_version")
-    if schema_ver != CHECKPOINT_SCHEMA_VERSION:
+    if schema_ver not in SUPPORTED_SCHEMA_VERSIONS:
         raise ValueError(
             f"Unsupported checkpoint schema_version={schema_ver!r}; "
-            f"expected {CHECKPOINT_SCHEMA_VERSION!r}."
+            f"expected one of {sorted(SUPPORTED_SCHEMA_VERSIONS)}."
         )
 
     config = VERAConfig.from_dict(payload["config"])
@@ -268,7 +341,35 @@ def load_checkpoint(
         if callable(load_topo):
             load_topo(topology)
 
-    model.load_state_dict(payload["model_state_dict"])
+    legacy_v1_migrated = schema_ver == "1.0"
+    migration_warnings: list[str] = []
+    if legacy_v1_migrated:
+        base_msg = (
+            f"Loaded legacy v1.0 checkpoint (vera_version={payload.get('vera_version', 'unknown')!r}) "
+            f"via schema {CHECKPOINT_SCHEMA_VERSION!r} compatibility shim."
+        )
+        migration_warnings.append(base_msg)
+        warnings.warn(base_msg, UserWarning, stacklevel=2)
+        incompat = model.load_state_dict(payload["model_state_dict"], strict=False)
+        disallowed_missing = [
+            k
+            for k in incompat.missing_keys
+            if not any(k.startswith(prefix) for prefix in _LEGACY_V1_OPTIONAL_MISSING_PREFIXES)
+        ]
+        if disallowed_missing or incompat.unexpected_keys:
+            raise RuntimeError(
+                "Incompatible legacy v1.0 checkpoint state_dict: "
+                f"missing={disallowed_missing}, unexpected={incompat.unexpected_keys}"
+            )
+        if incompat.missing_keys:
+            key_msg = (
+                "Legacy v1.0 checkpoint omitted optional V2 keys (initialized to defaults): "
+                f"{list(incompat.missing_keys)}"
+            )
+            migration_warnings.append(key_msg)
+            warnings.warn(key_msg, UserWarning, stacklevel=2)
+    else:
+        model.load_state_dict(payload["model_state_dict"], strict=True)
 
     if optimizer is not None:
         stable_hook = getattr(model, "named_stable_parameters", None)
@@ -306,6 +407,10 @@ def load_checkpoint(
         "best_val_metric": float(payload.get("best_val_metric", 0.0)),
         "evolution_history": list(payload.get("evolution_history", [])),
         "metrics_history": dict(payload.get("metrics_history", {})),
+        "curriculum_state": payload.get("curriculum_state"),
+        "dataset_manifests": payload.get("dataset_manifests"),
+        "legacy_v1_migrated": legacy_v1_migrated,
+        "migration_warnings": migration_warnings,
         "payload": payload,
     }
 
@@ -336,11 +441,16 @@ def inspect_checkpoint(path: str | Path) -> dict[str, Any]:
         "topology_edges": num_edges,
         "evolution_events": len(loaded["evolution_history"]),
         "metrics_keys": sorted(loaded["metrics_history"].keys()),
+        "has_curriculum_state": loaded.get("curriculum_state") is not None,
+        "has_dataset_manifests": loaded.get("dataset_manifests") is not None,
+        "legacy_v1_migrated": bool(loaded.get("legacy_v1_migrated", False)),
+        "migration_warnings": list(loaded.get("migration_warnings", [])),
     }
 
 
 __all__ = [
     "CHECKPOINT_SCHEMA_VERSION",
+    "SUPPORTED_SCHEMA_VERSIONS",
     "inspect_checkpoint",
     "load_checkpoint",
     "save_checkpoint",
