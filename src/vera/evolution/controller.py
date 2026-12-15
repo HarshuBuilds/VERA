@@ -14,9 +14,15 @@ import torch.nn as nn
 from torch import Tensor
 
 from vera.data.base import TaskSpec
+from vera.evolution.learned_controller import LearnedEvolutionController, TelemetryState
 from vera.evolution.metrics import ContributionTracker
-from vera.evolution.plasticity import MutationRecord, StructuralPlasticity
+from vera.evolution.plasticity import (
+    MutationRecord,
+    StructuralPlasticity,
+    _estimate_widen_added_params,
+)
 from vera.models.graph import (
+    CAUSAL_NODE_TYPES,
     ComputationalGraph,
     INPUT_NODE,
     NodeModule,
@@ -25,7 +31,7 @@ from vera.models.graph import (
     edge_key,
     parse_edge_key,
 )
-from vera.training.losses import TaskLossAdapter
+from vera.training.losses import TaskLossAdapter, compute_ponder_task_loss
 from vera.utils.config import EvolutionConfig, VERAConfig
 from vera.utils.profiling import count_active_params, estimate_step_flops
 
@@ -73,6 +79,8 @@ class EvolutionDecision:
     candidates_evaluated: int = 0
     mutation_details: dict[str, Any] = field(default_factory=dict)
     score_breakdown_after: dict[str, Any] = field(default_factory=dict)
+    eval_tokens: int = 0
+    controller_type: str = "rule_based_v2"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -94,10 +102,11 @@ class ArchitectureScorer:
     ) -> None:
         self.target_active_params = max(1, int(target_active_params))
         self.default_t_steps = max(1, int(default_t_steps))
+        self._budget_is_per_token = compute_budget is None
         self.compute_budget = (
             float(compute_budget)
             if compute_budget is not None
-            else float(self.target_active_params * 64 * self.default_t_steps)
+            else float(2 * self.target_active_params * self.default_t_steps)
         )
         self.lambda_param = float(lambda_param)
         self.mu_compute = float(mu_compute)
@@ -113,7 +122,7 @@ class ArchitectureScorer:
         inst = config.evolution.instability
         return cls(
             target_active_params=target_p,
-            compute_budget=float(target_p * 64 * t_max),
+            compute_budget=None,
             lambda_param=float(sw.lambda_param),
             mu_compute=float(sw.mu_compute),
             nu_instability=float(sw.nu_instability),
@@ -159,16 +168,22 @@ class ArchitectureScorer:
         grad_norm: float = 0.0,
         has_nonfinite: bool = False,
     ) -> ScoreBreakdown:
-        """Compute full ArchitectureScore breakdown for `model`."""
+        """Compute full ArchitectureScore breakdown normalized by actual evaluated `batch_tokens`."""
+        tokens = max(1, int(batch_tokens))
         active_params = count_active_params(model)
         if hasattr(model, "estimate_step_flops") and callable(model.estimate_step_flops):
-            step_flops = int(model.estimate_step_flops(max(1, int(batch_tokens))))
+            step_flops = int(model.estimate_step_flops(tokens))
         else:
-            step_flops = estimate_step_flops(model, batch_tokens=max(1, int(batch_tokens)), steps=1.0)
+            step_flops = estimate_step_flops(model, batch_tokens=tokens, steps=1.0)
 
         steps_val = float(eval_steps if eval_steps is not None else getattr(model, "t_steps", self.default_t_steps))
         param_cost = float(active_params) / float(self.target_active_params)
-        compute_cost = (float(step_flops) * steps_val) / max(1.0, self.compute_budget)
+        effective_budget = (
+            max(1.0, self.compute_budget * float(tokens))
+            if self._budget_is_per_token
+            else max(1.0, self.compute_budget)
+        )
+        compute_cost = (float(step_flops) * steps_val) / effective_budget
 
         nonfinite = has_nonfinite or not math.isfinite(float(val_loss))
         instability = self.compute_instability_penalty(
@@ -209,15 +224,36 @@ def _detect_graph_prefix(named_params: dict[str, nn.Parameter]) -> str:
 
 
 def _is_outgoing_rank_param(rel_key: str) -> bool:
-    return any(tok in rel_key for tok in (".w2.", ".w_out.", ".pw_out.", ".ctx_up."))
+    return any(
+        tok in rel_key or rel_key.startswith(tok.lstrip("."))
+        for tok in (".w2.", ".w_out.", ".pw_out.", ".ctx_up.")
+    )
+
+
+def _infer_graph_param_group(
+    group_by_name: dict[str, int],
+    prefix: str = "",
+    num_groups: int = 1,
+) -> int:
+    for name, g_idx in group_by_name.items():
+        is_graph = (
+            (prefix and name.startswith(prefix))
+            or ".graph." in name
+            or name.startswith("graph.")
+            or name.startswith("nodes.")
+            or name.startswith("edge_weights.")
+        )
+        if is_graph and 0 <= int(g_idx) < num_groups:
+            return int(g_idx)
+    return 0
 
 
 class OptimizerStatePreserver:
-    """Preserves AdamW moments (exp_avg, exp_avg_sq, step) across structural mutations."""
+    """Preserves AdamW moments (exp_avg, exp_avg_sq, step) and multi-group hyperparams across mutations."""
 
     @staticmethod
     def snapshot(model: nn.Module, optimizer: torch.optim.Optimizer) -> dict[str, Any]:
-        """Capture optimizer state keyed by stable parameter names."""
+        """Capture optimizer state and param_group membership keyed by stable parameter names."""
         stable_hook = getattr(model, "named_stable_parameters", None)
         named_params = stable_hook() if callable(stable_hook) else dict(model.named_parameters())
         id_to_name = {id(param): name for name, param in named_params.items()}
@@ -225,13 +261,17 @@ class OptimizerStatePreserver:
         sd = optimizer.state_dict()
         sd_state = sd.get("state", {})
         state_by_name: dict[str, dict[str, Any]] = {}
+        group_by_name: dict[str, int] = {}
 
-        for live_group, sd_group in zip(optimizer.param_groups, sd.get("param_groups", [])):
+        for g_idx, (live_group, sd_group) in enumerate(
+            zip(optimizer.param_groups, sd.get("param_groups", []))
+        ):
             for param_obj, sd_idx in zip(live_group["params"], sd_group["params"]):
-                if sd_idx not in sd_state:
-                    continue
                 name = id_to_name.get(id(param_obj))
                 if name is None:
+                    continue
+                group_by_name[name] = int(g_idx)
+                if sd_idx not in sd_state:
                     continue
                 cloned: dict[str, Any] = {}
                 for k, v in sd_state[sd_idx].items():
@@ -242,7 +282,11 @@ class OptimizerStatePreserver:
             {k: copy.deepcopy(v) for k, v in g.items() if k != "params"}
             for g in optimizer.param_groups
         ]
-        return {"param_groups": hyper_groups, "state_by_name": state_by_name}
+        return {
+            "param_groups": hyper_groups,
+            "state_by_name": state_by_name,
+            "group_by_name": group_by_name,
+        }
 
     @staticmethod
     def _resolve_full_key(
@@ -275,8 +319,10 @@ class OptimizerStatePreserver:
                 }
                 for name, entry in snapshot.get("state_by_name", {}).items()
             },
+            "group_by_name": dict(snapshot.get("group_by_name", {})),
         }
         state_by_name = adapted["state_by_name"]
+        group_by_name = adapted["group_by_name"]
 
         if prefix is None:
             if model is not None:
@@ -286,13 +332,24 @@ class OptimizerStatePreserver:
             else:
                 prefix = ""
 
-        # 1. Evict removed parameters.
+        num_groups = max(1, len(adapted["param_groups"]))
+        graph_group_idx = _infer_graph_param_group(group_by_name, prefix=prefix, num_groups=num_groups)
+
+        # 1. Evict removed parameters from state and group membership.
         for rname in mutation.removed_param_names:
             full_key = cls._resolve_full_key(rname, state_by_name, prefix)
             if full_key is not None and full_key in state_by_name:
                 del state_by_name[full_key]
+            group_key = cls._resolve_full_key(rname, group_by_name, prefix)
+            if group_key is not None and group_key in group_by_name:
+                del group_by_name[group_key]
 
-        # 2. Scale moments for rescaled incoming edges: m *= kappa, v *= kappa^2.
+        # 2. Assign newly added graph parameters to the graph param group.
+        for aname in mutation.added_param_names:
+            full_added = prefix + aname if prefix and not aname.startswith(prefix) else aname
+            group_by_name.setdefault(full_added, graph_group_idx)
+
+        # 3. Scale moments for rescaled incoming edges: m *= kappa, v *= kappa^2.
         for rel_key, kappa in mutation.edge_rescalings.items():
             full_key = cls._resolve_full_key(rel_key, state_by_name, prefix)
             if full_key is None:
@@ -304,7 +361,7 @@ class OptimizerStatePreserver:
             if "exp_avg_sq" in entry and isinstance(entry["exp_avg_sq"], Tensor):
                 entry["exp_avg_sq"] = entry["exp_avg_sq"] * (k_val * k_val)
 
-        # 3. Remap Net2Wider tensors: replicate exp_avg, scale outgoing exp_avg_sq by c_j^-2.
+        # 4. Remap Net2Wider tensors: replicate exp_avg, scale outgoing exp_avg/exp_avg_sq by c_j^-1 / c_j^-2.
         for rel_key, (_old_tensor, src_indices, slot_divisors) in mutation.widen_remap.items():
             full_key = cls._resolve_full_key(rel_key, state_by_name, prefix)
             if full_key is None:
@@ -341,23 +398,52 @@ class OptimizerStatePreserver:
         optimizer: torch.optim.Optimizer,
         snapshot: dict[str, Any],
     ) -> torch.optim.Optimizer:
-        """Synchronize `optimizer` param_groups & state in-place from `snapshot`."""
+        """Synchronize `optimizer` multi-param_groups & state in-place from `snapshot`."""
         stable_hook = getattr(model, "named_stable_parameters", None)
         named_params = stable_hook() if callable(stable_hook) else dict(model.named_parameters())
+        prefix = _detect_graph_prefix(named_params)
 
-        hyper_template = {}
         saved_groups = snapshot.get("param_groups", [])
-        if saved_groups:
-            hyper_template = {k: copy.deepcopy(v) for k, v in saved_groups[0].items() if k != "params"}
-        elif optimizer.param_groups:
-            hyper_template = {
-                k: copy.deepcopy(v) for k, v in optimizer.param_groups[0].items() if k != "params"
-            }
+        if not saved_groups and optimizer.param_groups:
+            saved_groups = [
+                {k: copy.deepcopy(v) for k, v in g.items() if k != "params"}
+                for g in optimizer.param_groups
+            ]
+        if not saved_groups:
+            saved_groups = [{}]
 
-        params_list = [p for p in model.parameters() if p.requires_grad]
+        num_groups = len(saved_groups)
+        group_by_name = snapshot.get("group_by_name", {})
+        graph_group_idx = _infer_graph_param_group(group_by_name, prefix=prefix, num_groups=num_groups)
+
+        buckets: list[list[nn.Parameter]] = [[] for _ in range(num_groups)]
+        seen_ids: set[int] = set()
+        for name, param in named_params.items():
+            if not param.requires_grad or id(param) in seen_ids:
+                continue
+            seen_ids.add(id(param))
+            g_idx = group_by_name.get(name)
+            if g_idx is None or not (0 <= int(g_idx) < num_groups):
+                is_graph = (
+                    (prefix and name.startswith(prefix))
+                    or ".graph." in name
+                    or name.startswith("graph.")
+                    or name.startswith("nodes.")
+                    or name.startswith("edge_weights.")
+                )
+                g_idx = graph_group_idx if is_graph else 0
+            buckets[int(g_idx)].append(param)
+
+        for param in model.parameters():
+            if param.requires_grad and id(param) not in seen_ids:
+                seen_ids.add(id(param))
+                buckets[0].append(param)
+
         optimizer.state.clear()
         optimizer.param_groups.clear()
-        optimizer.add_param_group({"params": params_list, **hyper_template})
+        for g_idx, g_hyper in enumerate(saved_groups):
+            hyper_template = {k: copy.deepcopy(v) for k, v in g_hyper.items() if k != "params"}
+            optimizer.add_param_group({"params": buckets[g_idx], **hyper_template})
 
         state_by_name = snapshot.get("state_by_name", {})
         for name, param in named_params.items():
@@ -404,6 +490,9 @@ class SelfEvolutionController:
         scorer: ArchitectureScorer | None = None,
         preserver: OptimizerStatePreserver | None = None,
         log_path: str | Path | None = None,
+        min_eval_window: int | None = None,
+        min_eval_steps: int = 0,
+        learned_controller: LearnedEvolutionController | None = None,
     ) -> None:
         self.config = config
         self.evo_cfg: EvolutionConfig = config.evolution
@@ -411,19 +500,47 @@ class SelfEvolutionController:
         self.preserver = preserver or OptimizerStatePreserver()
         self.log_path = Path(log_path) if log_path is not None else None
 
+        if min_eval_window is not None:
+            self.min_eval_window = max(1, int(min_eval_window))
+        elif hasattr(self.evo_cfg, "min_eval_window"):
+            self.min_eval_window = max(1, int(getattr(self.evo_cfg, "min_eval_window")))
+        else:
+            self.min_eval_window = max(1, min(2, int(self.evo_cfg.interval_epochs)))
+        self.min_eval_steps = max(0, int(min_eval_steps))
+        self.learned_controller = learned_controller
+
         self.evolution_cycles_completed = 0
+        self.accepted_cycles = 0
+        self.rollback_cycles = 0
         self.last_evolve_epoch = -1
+        self.last_evolve_step = -1
         self.val_loss_history: list[float] = []
         self.cooldowns: dict[str, int] = {}
         self.decisions: list[EvolutionDecision] = []
 
-    def should_trigger(self, epoch: int, val_loss: float) -> tuple[bool, str]:
-        """Determine whether evolution should run at `epoch`."""
+    def should_trigger(
+        self, epoch: int, val_loss: float, step: int | None = None
+    ) -> tuple[bool, str]:
+        """Determine whether evolution should run at `epoch` (enforcing min_eval_window)."""
         self.val_loss_history.append(float(val_loss))
         if not self.evo_cfg.enabled:
             return False, "disabled"
         if epoch < int(self.evo_cfg.warmup_epochs):
             return False, "warmup"
+
+        if (
+            self.last_evolve_epoch >= 0
+            and (epoch - self.last_evolve_epoch) < self.min_eval_window
+        ):
+            return False, "min_eval_window"
+
+        if (
+            step is not None
+            and self.min_eval_steps > 0
+            and self.last_evolve_step >= 0
+            and (step - self.last_evolve_step) < self.min_eval_steps
+        ):
+            return False, "min_eval_window"
 
         if self.last_evolve_epoch < 0 or (epoch - self.last_evolve_epoch) >= int(
             self.evo_cfg.interval_epochs
@@ -433,7 +550,7 @@ class SelfEvolutionController:
         patience = max(1, int(self.evo_cfg.plateau_patience))
         if (
             len(self.val_loss_history) >= patience + 1
-            and (epoch - self.last_evolve_epoch) >= 1
+            and (epoch - self.last_evolve_epoch) >= self.min_eval_window
         ):
             prev = self.val_loss_history[-(patience + 1)]
             cur = self.val_loss_history[-1]
@@ -477,8 +594,8 @@ class SelfEvolutionController:
         total_loss = 0.0
         total_steps = 0.0
         total_samples = 0
+        total_eval_tokens = 0
         sample_residuals: list[Tensor] = []
-        last_tokens = 16
         has_nonfinite = False
 
         with torch.no_grad():
@@ -496,22 +613,24 @@ class SelfEvolutionController:
                     has_nonfinite = True
                     break
                 bs = batch.batch_size
+                seq_len = int(batch.inputs.shape[1]) if batch.inputs.ndim >= 2 else 1
                 total_loss += float(loss.item()) * bs
                 total_steps += float(steps_taken.float().sum().item())
                 total_samples += bs
-                last_tokens = int(batch.inputs.shape[0] * batch.inputs.shape[1])
+                total_eval_tokens += int(batch.inputs.shape[0] * seq_len)
                 if not sample_residuals and residuals:
                     sample_residuals = [r.detach() for r in residuals]
 
         if was_training:
             model.train()
 
+        eval_tokens = max(16, total_eval_tokens)
         if has_nonfinite or total_samples == 0:
-            return float("inf"), sample_residuals, last_tokens, float(getattr(model, "t_steps", 1))
+            return float("inf"), sample_residuals, eval_tokens, float(getattr(model, "t_steps", 1))
         return (
             total_loss / total_samples,
             sample_residuals,
-            last_tokens,
+            eval_tokens,
             total_steps / total_samples,
         )
 
@@ -568,43 +687,80 @@ class SelfEvolutionController:
         if not was_training:
             model.eval()
 
-    def propose_candidates(
+    def _select_rule_based_node_type(
+        self,
+        graph: ComputationalGraph,
+        allowed: list[str],
+        tracker: ContributionTracker | None,
+    ) -> str:
+        """Select NodeType using causal/global need, gradient variance, and utility telemetry."""
+        existing_types = {n.node_type.value for n in graph.nodes.values()}
+        missing_types = [t for t in allowed if t not in existing_types]
+        causal_allowed = [t for t in allowed if t in {nt.value for nt in CAUSAL_NODE_TYPES}]
+
+        # 1. If CausalNode types are allowed and absent from graph, prioritize a directional primitive.
+        if causal_allowed and not any(t in existing_types for t in causal_allowed):
+            for preferred in ("causal_bidir", "causal_gated", "causal_gru", "causal_conv_scan"):
+                if preferred in causal_allowed:
+                    return preferred
+            return causal_allowed[0]
+
+        # 2. If telemetry shows high step/activation variance or missing global context, target it.
+        if missing_types:
+            if tracker is not None and tracker.node_metrics:
+                summary = tracker.summary(graph)
+                mean_var = sum(nm.activation_variance for nm in tracker.node_metrics.values()) / max(
+                    1, len(tracker.node_metrics)
+                )
+                if summary["mean_step_variance"] > 0.05 or mean_var > 0.15:
+                    for t in missing_types:
+                        if t in causal_allowed:
+                            return t
+                if NodeType.GLOBAL_CTX_MIX.value in missing_types:
+                    return NodeType.GLOBAL_CTX_MIX.value
+            return missing_types[0]
+
+        # 3. All allowed types exist: pick the type with highest cost-adjusted utility & fewest copies.
+        type_counts: dict[str, int] = {t: 0 for t in allowed}
+        type_utils: dict[str, list[float]] = {t: [] for t in allowed}
+        for nid, node in graph.nodes.items():
+            tv = node.node_type.value
+            if tv in type_counts:
+                type_counts[tv] += 1
+                if tracker is not None and nid in tracker.node_metrics:
+                    nm = tracker.node_metrics[nid]
+                    type_utils[tv].append(nm.cost_adjusted_utility or nm.utility)
+
+        def _type_priority(t: str) -> tuple[float, int, int]:
+            mean_u = sum(type_utils[t]) / len(type_utils[t]) if type_utils[t] else 0.0
+            return (mean_u, -type_counts[t], -allowed.index(t))
+
+        return max(allowed, key=_type_priority)
+
+    def _build_operator_builders(
         self,
         model: nn.Module,
         tracker: ContributionTracker | None = None,
-    ) -> list[tuple[str, CandidateFn]]:
-        """Propose up to `num_candidates` balanced across growth/widen, rewire, and prune."""
+        preferred_add_type: str | None = None,
+    ) -> dict[str, CandidateFn]:
+        """Construct feasible candidate mutation closures keyed by operator name."""
         graph: ComputationalGraph = model.graph  # type: ignore[assignment]
         g_cfg = self.config.model.graph
         b_cfg = self.config.model.budget
         cur_params = count_active_params(model)
-        max_cand = max(1, int(self.evo_cfg.num_candidates))
+        builders: dict[str, CandidateFn] = {}
 
-        expansion_cands: list[tuple[str, CandidateFn]] = []
-        rewire_cands: list[tuple[str, CandidateFn]] = []
-        prune_cands: list[tuple[str, CandidateFn]] = []
-
-        # 1a. Growth candidate (add_node).
+        # 1a. add_node
         if not self._is_on_cooldown("add_node") and len(graph.nodes) < int(g_cfg.max_nodes):
-            existing_types = {n.node_type.value for n in graph.nodes.values()}
             allowed = list(g_cfg.allowed_node_types)
-            missing_types = [t for t in allowed if t not in existing_types]
-            chosen_type = (
-                missing_types[0]
-                if missing_types
-                else allowed[self.evolution_cycles_completed % len(allowed)]
+            if preferred_add_type is not None and preferred_add_type in allowed:
+                chosen_type = preferred_add_type
+            else:
+                chosen_type = self._select_rule_based_node_type(graph, allowed, tracker)
+            src_id, dst_id = StructuralPlasticity.select_specialization_placement(
+                graph, tracker=tracker
             )
-            dst_id = OUTPUT_NODE
-            if tracker is not None:
-                grad_norms = tracker.compute_input_grad_norms(graph)
-                if grad_norms:
-                    dst_id = max(grad_norms.items(), key=lambda kv: kv[1])[0]
-            valid_srcs = [INPUT_NODE] + [
-                nid for nid in graph.topological_nodes() if graph.topo_order[nid] < graph.topo_order[dst_id]
-            ]
-            src_id = valid_srcs[-1] if len(valid_srcs) > 1 and dst_id == OUTPUT_NODE else INPUT_NODE
             new_rank = min(int(g_cfg.default_rank), int(g_cfg.max_rank))
-
             dummy = NodeModule("tmp", chosen_type, graph.hidden_dim, new_rank)
             if cur_params + dummy.param_count() + 2 <= int(b_cfg.max_params):
                 def _apply_add_node(
@@ -628,31 +784,25 @@ class SelfEvolutionController:
                         current_total_params=_cp,
                     )
 
-                expansion_cands.append(("add_node", _apply_add_node))
+                builders["add_node"] = _apply_add_node
 
-        # 1b. Width expansion candidate (widen_node).
+        # 1b. widen_node (using exact CausalNode-aware _estimate_widen_added_params)
         if not self._is_on_cooldown("widen_node"):
-            widenable = [
-                nid
-                for nid in graph.topological_nodes()
-                if graph.nodes[nid].rank < int(g_cfg.max_rank)
-            ]
-            if widenable:
-                if tracker is not None and tracker.node_metrics:
-                    widen_nid = max(
-                        widenable,
-                        key=lambda nid: tracker.node_metrics[nid].utility
-                        if nid in tracker.node_metrics
-                        else 0.0,
-                    )
-                else:
-                    widen_nid = widenable[0]
-                delta_r = int(self.evo_cfg.rank_step)
-                max_rank = int(g_cfg.max_rank)
+            delta_r = int(self.evo_cfg.rank_step)
+            max_rank = int(g_cfg.max_rank)
+            widen_nid = StructuralPlasticity.select_widen_target(
+                graph,
+                tracker=tracker,
+                max_rank=max_rank,
+                rank_step=delta_r,
+                max_params=int(b_cfg.max_params),
+                current_total_params=cur_params,
+            )
+            if widen_nid is not None:
                 target_node: NodeModule = graph.nodes[widen_nid]  # type: ignore[assignment]
                 actual_delta = min(target_node.rank + delta_r, max_rank) - target_node.rank
-                mult = 3 * graph.hidden_dim + 2 if target_node.node_type == NodeType.GLU_MLP else 2 * graph.hidden_dim + 1
-                if actual_delta > 0 and cur_params + actual_delta * mult <= int(b_cfg.max_params):
+                est_added = _estimate_widen_added_params(target_node, actual_delta)
+                if actual_delta > 0 and cur_params + est_added <= int(b_cfg.max_params):
                     def _apply_widen(
                         g: ComputationalGraph,
                         _nid: str = widen_nid,
@@ -668,15 +818,34 @@ class SelfEvolutionController:
                             max_rank=_mr,
                             max_params=_mp,
                             current_total_params=_cp,
-                            noise_std=1e-5,  # v0.2.0 finding: break symmetry on live trials
+                            noise_std=1e-5,  # break symmetry on live trials
                         )
 
-                    expansion_cands.append(("widen_node", _apply_widen))
+                    builders["widen_node"] = _apply_widen
 
-        if len(expansion_cands) == 2 and (self.evolution_cycles_completed % 2 == 1):
-            expansion_cands.reverse()
+        # 2a. rewire_edge & 2b. add_edge
+        rewire_pairs = StructuralPlasticity.select_rewire_candidates(
+            graph, tracker=tracker, max_pairs=2
+        )
+        if (
+            rewire_pairs
+            and not self._is_on_cooldown("rewire_edge")
+            and len(graph.edge_weights) > len(graph.nodes)
+        ):
+            drop_pair, add_pair = rewire_pairs[0]
 
-        # 2. Rewire or Add-Edge candidate.
+            def _apply_rewire(
+                g: ComputationalGraph,
+                _drop: tuple[str, str] = drop_pair,
+                _add: tuple[str, str] = add_pair,
+                _cp: int = cur_params,
+            ) -> MutationRecord:
+                return StructuralPlasticity.rewire_edge(
+                    g, drop_edge=_drop, add_edge=_add, current_total_params=_cp
+                )
+
+            builders["rewire_edge"] = _apply_rewire
+
         missing_edges = [
             (u, v)
             for u in [INPUT_NODE, *graph.topological_nodes()]
@@ -684,70 +853,32 @@ class SelfEvolutionController:
             if graph.topo_order[u] < graph.topo_order[v]
             and edge_key(u, v) not in graph.edge_weights
         ]
-        best_add_edge: tuple[str, str] | None = None
-        if missing_edges:
-            if tracker is not None:
-                aligns = tracker.compute_edge_alignments(graph)
-                if aligns:
-                    best_add_edge = max(aligns.items(), key=lambda kv: kv[1])[0]
-            if best_add_edge is None:
-                best_add_edge = missing_edges[0]
-
-        rewired_added = False
         if (
-            best_add_edge is not None
-            and not self._is_on_cooldown("rewire_edge")
-            and len(graph.edge_weights) > len(graph.nodes)
-        ):
-            weak_edges = sorted(
-                graph.edge_weights.items(),
-                key=lambda kv: float(kv[1].detach().abs().item()),
-            )
-            for ek, _ in weak_edges:
-                drop_src, drop_dst = parse_edge_key(ek)
-                if (drop_src, drop_dst) == best_add_edge:
-                    continue
-                add_src, add_dst = best_add_edge
-                post_in = len(graph.adjacency.get(drop_dst, [])) - 1 + (1 if add_dst == drop_dst else 0)
-                post_out = len(graph.outgoing_edges(drop_src)) - 1 + (1 if add_src == drop_src else 0)
-                if post_in >= 1 and post_out >= 1 and graph.has_path_in_to_out(excluded_edge=(drop_src, drop_dst)):
-                    drop_pair = (drop_src, drop_dst)
-                    add_pair = best_add_edge
-
-                    def _apply_rewire(
-                        g: ComputationalGraph,
-                        _drop: tuple[str, str] = drop_pair,
-                        _add: tuple[str, str] = add_pair,
-                        _cp: int = cur_params,
-                    ) -> MutationRecord:
-                        return StructuralPlasticity.rewire_edge(
-                            g, drop_edge=_drop, add_edge=_add, current_total_params=_cp
-                        )
-
-                    rewire_cands.append(("rewire_edge", _apply_rewire))
-                    rewired_added = True
-                    break
-
-        if (
-            not rewired_added
-            and best_add_edge is not None
+            missing_edges
             and not self._is_on_cooldown("add_edge")
             and cur_params + 1 <= int(b_cfg.max_params)
         ):
-            add_pair = best_add_edge
+            best_add_edge = rewire_pairs[0][1] if rewire_pairs else None
+            if best_add_edge is None:
+                if tracker is not None:
+                    aligns = tracker.compute_edge_alignments(graph)
+                    if aligns:
+                        best_add_edge = max(aligns.items(), key=lambda kv: kv[1])[0]
+                if best_add_edge is None:
+                    best_add_edge = missing_edges[0]
 
             def _apply_add_edge(
                 g: ComputationalGraph,
-                _add: tuple[str, str] = add_pair,
+                _add: tuple[str, str] = best_add_edge,
                 _cp: int = cur_params,
             ) -> MutationRecord:
                 return StructuralPlasticity.add_edge_zero_init(
                     g, src_id=_add[0], dst_id=_add[1], current_total_params=_cp
                 )
 
-            rewire_cands.append(("add_edge", _apply_add_edge))
+            builders["add_edge"] = _apply_add_edge
 
-        # 3. Prune candidate (enforcing grace_period_cycles AND ablation_delta <= simplify_loss_tol).
+        # 3a. prune_node (strictly enforcing grace_period_cycles AND ablation_delta <= simplify_loss_tol)
         if not self._is_on_cooldown("prune_node"):
             if tracker is not None and len(graph.nodes) > int(g_cfg.min_nodes):
                 prunable = StructuralPlasticity.select_prunable_nodes(
@@ -759,7 +890,6 @@ class SelfEvolutionController:
                     dormant_energy_threshold=float(self.evo_cfg.dormant_energy_threshold),
                     ablation_tol=float(self.evo_cfg.simplify_loss_tol),
                 )
-                # Strict v0.2.0 ablation guard: NEVER prune a node whose ablation_delta > simplify_loss_tol.
                 safe_prunable = [
                     nid
                     for nid in prunable
@@ -786,12 +916,19 @@ class SelfEvolutionController:
                             current_total_params=_cp,
                         )
 
-                    prune_cands.append(("prune_node", _apply_prune_node))
+                    builders["prune_node"] = _apply_prune_node
 
-        if not prune_cands and not self._is_on_cooldown("prune_edge"):
+        # 3b. prune_edge
+        if not self._is_on_cooldown("prune_edge"):
             thresh = float(self.evo_cfg.edge_prune_weight_threshold)
+            edge_utils = tracker.compute_edge_utilities(graph) if tracker is not None else {}
             for ek, w_param in sorted(
-                graph.edge_weights.items(), key=lambda kv: float(kv[1].detach().abs().item())
+                graph.edge_weights.items(),
+                key=lambda kv: (
+                    float(kv[1].detach().abs().item()),
+                    edge_utils[kv[0]].utilization if kv[0] in edge_utils else 0.0,
+                    kv[0],
+                ),
             ):
                 if float(w_param.detach().abs().item()) >= thresh:
                     break
@@ -811,18 +948,127 @@ class SelfEvolutionController:
                             g, src_id=_s, dst_id=_d, require_non_orphan=True, current_total_params=_cp
                         )
 
-                    prune_cands.append(("prune_edge", _apply_prune_edge))
+                    builders["prune_edge"] = _apply_prune_edge
                     break
 
-        # Round-robin across the 3 families so growth, rewire, and prune each get fair representation.
-        proposals: list[tuple[str, CandidateFn]] = []
+        return builders
+
+    def propose_candidates(
+        self,
+        model: nn.Module,
+        tracker: ContributionTracker | None = None,
+    ) -> list[tuple[str, CandidateFn]]:
+        """Propose up to `num_candidates` guided by multi-signal utility, variance, and topology."""
+        graph: ComputationalGraph = model.graph  # type: ignore[assignment]
+        max_cand = max(1, int(self.evo_cfg.num_candidates))
+        builders = self._build_operator_builders(model, tracker=tracker)
+
+        expansion_cands: list[tuple[str, CandidateFn]] = []
+        rewire_cands: list[tuple[str, CandidateFn]] = []
+        prune_cands: list[tuple[str, CandidateFn]] = []
+
+        if "add_node" in builders:
+            expansion_cands.append(("add_node", builders["add_node"]))
+        if "widen_node" in builders:
+            expansion_cands.append(("widen_node", builders["widen_node"]))
+
+        # Prioritize add_node when graph lacks causal primitives or has small node count,
+        # otherwise rank widen vs add by utility/gradient signals.
+        if len(expansion_cands) == 2:
+            has_causal = graph.has_causal_nodes()
+            causal_allowed = any(
+                t in {nt.value for nt in CAUSAL_NODE_TYPES}
+                for t in self.config.model.graph.allowed_node_types
+            )
+            if causal_allowed and not has_causal:
+                pass  # keep add_node first so CausalNode can be introduced
+            elif tracker is not None and tracker.node_metrics:
+                summary = tracker.summary(graph)
+                if summary["mean_grad_saliency"] > 0.05 and len(graph.nodes) >= int(
+                    self.config.model.graph.init_nodes
+                ):
+                    expansion_cands.reverse()
+
+        if "rewire_edge" in builders:
+            rewire_cands.append(("rewire_edge", builders["rewire_edge"]))
+        elif "add_edge" in builders:
+            rewire_cands.append(("add_edge", builders["add_edge"]))
+
+        if "prune_node" in builders:
+            prune_cands.append(("prune_node", builders["prune_node"]))
+        elif "prune_edge" in builders:
+            prune_cands.append(("prune_edge", builders["prune_edge"]))
+
+        # Utility-guided bucket ordering (puts prune earlier when redundant nodes are detected).
         buckets = [expansion_cands, rewire_cands, prune_cands]
+        if prune_cands and tracker is not None and tracker.node_metrics:
+            summary = tracker.summary(graph)
+            if summary["min_utility"] < float(self.evo_cfg.prune_utility_threshold):
+                buckets = [prune_cands, expansion_cands, rewire_cands]
+
+        proposals: list[tuple[str, CandidateFn]] = []
         while len(proposals) < max_cand and any(buckets):
             for bucket in buckets:
                 if bucket and len(proposals) < max_cand:
                     proposals.append(bucket.pop(0))
 
         return proposals[:max_cand]
+
+    def _build_telemetry_state(
+        self,
+        graph: ComputationalGraph,
+        base_val_loss: float,
+        base_params: int,
+        base_score: ScoreBreakdown,
+        tracker: ContributionTracker | None,
+        train_loss: float | None = None,
+    ) -> TelemetryState:
+        g_cfg = self.config.model.graph
+        b_cfg = self.config.model.budget
+        tr_loss = float(train_loss) if train_loss is not None else float(base_val_loss)
+
+        if len(self.val_loss_history) >= 2:
+            prev = self.val_loss_history[-2]
+            cur = self.val_loss_history[-1]
+            loss_slope = (cur - prev) / (abs(prev) + 1e-8)
+        else:
+            loss_slope = 0.0
+
+        plateau_duration = 0.0
+        if len(self.val_loss_history) >= 2:
+            best_so_far = self.val_loss_history[0]
+            for v in self.val_loss_history[1:]:
+                if best_so_far - v > float(self.evo_cfg.plateau_min_delta) * (abs(best_so_far) + 1e-8):
+                    best_so_far = v
+                    plateau_duration = 0.0
+                else:
+                    plateau_duration += 1.0
+
+        if tracker is not None and tracker.node_metrics:
+            summary = tracker.summary(graph)
+            min_utility = summary["min_utility"]
+            grad_norm_ratio = summary["mean_grad_saliency"] / max(
+                1e-6, float(self.scorer.grad_norm_threshold)
+            )
+        else:
+            min_utility = 0.5
+            grad_norm_ratio = 0.0
+
+        total_cycles = max(1, self.evolution_cycles_completed)
+        return TelemetryState(
+            train_loss=tr_loss,
+            evo_val_loss=float(base_val_loss),
+            loss_slope=float(loss_slope),
+            plateau_duration=float(plateau_duration),
+            node_count_ratio=float(len(graph.nodes)) / max(1.0, float(g_cfg.max_nodes)),
+            param_ratio=float(base_params) / max(1.0, float(b_cfg.max_params)),
+            compute_cost=float(base_score.compute_cost),
+            min_utility=float(min_utility),
+            grad_norm_ratio=float(grad_norm_ratio),
+            prev_accept_rate=float(self.accepted_cycles) / total_cycles if self.evolution_cycles_completed > 0 else 0.0,
+            prev_rollback_rate=float(self.rollback_cycles) / total_cycles if self.evolution_cycles_completed > 0 else 0.0,
+            generalization_gap=float(base_val_loss) - tr_loss,
+        )
 
     @staticmethod
     def _restore_snapshot(
@@ -847,9 +1093,11 @@ class SelfEvolutionController:
         device: str | torch.device,
         steps_override: int | None = None,
     ) -> tuple[bool, float]:
-        """Fine-tune candidate briefly (`trial_steps`) with NaN/Inf and grad-norm checks."""
+        """Fine-tune candidate briefly (`trial_steps`) including ponder_kl_loss when active."""
         steps_target = max(1, int(steps_override if steps_override is not None else self.evo_cfg.trial_steps))
         grad_clip = float(self.config.training.grad_clip_norm)
+        prior_lambda = float(self.config.computation.ponder_prior_lambda)
+        ponder_beta = float(self.config.computation.ponder_beta)
         model.train()
 
         loader_iter = iter(train_loader)
@@ -870,7 +1118,32 @@ class SelfEvolutionController:
             logits = out["logits"] if isinstance(out, dict) else out.logits
             if not torch.isfinite(logits).all():
                 return True, float("inf")
-            loss = loss_adapter.compute_loss(logits, batch)
+
+            all_step_logits = (
+                out["all_step_logits"]
+                if isinstance(out, dict)
+                else getattr(out, "all_step_logits", None)
+            )
+            step_dist = (
+                out["step_distribution"]
+                if isinstance(out, dict)
+                else getattr(out, "step_distribution", None)
+            )
+            if (
+                step_dist is not None
+                and all_step_logits is not None
+                and len(all_step_logits) > 1
+            ):
+                loss = compute_ponder_task_loss(
+                    loss_adapter,
+                    out,
+                    batch,
+                    prior_lambda=prior_lambda,
+                    ponder_beta=ponder_beta,
+                )
+            else:
+                loss = loss_adapter.compute_loss(logits, batch)
+
             if not torch.isfinite(loss):
                 return True, float("inf")
             loss.backward()
@@ -898,6 +1171,8 @@ class SelfEvolutionController:
         device: str | torch.device = "cpu",
         candidate_overrides: list[tuple[str, CandidateFn]] | None = None,
         log_path: str | Path | None = None,
+        train_loss: float | None = None,
+        step: int | None = None,
     ) -> EvolutionDecision:
         """Run one full propose -> trial -> ArchitectureScore -> commit/rollback cycle."""
         adapter = loss_adapter or TaskLossAdapter()
@@ -925,11 +1200,95 @@ class SelfEvolutionController:
         if tracker is not None and candidate_overrides is None:
             self._run_probe_pass(model, val_loader, adapter, tracker, device)
 
-        candidates = (
-            candidate_overrides
-            if candidate_overrides is not None
-            else self.propose_candidates(model, tracker=tracker)
+        controller_mode = (
+            "learned_controller"
+            if (self.learned_controller is not None and candidate_overrides is None)
+            else "rule_based_v2"
         )
+        learned_telemetry: TelemetryState | None = None
+        learned_action: str | None = None
+        learned_node_type: str | None = None
+        learned_valid_actions: set[str] | None = None
+
+        if self.learned_controller is not None and candidate_overrides is None:
+            builders = self._build_operator_builders(model, tracker=tracker)
+            learned_valid_actions = set(builders.keys()) | {"keep"}
+            learned_telemetry = self._build_telemetry_state(
+                graph=model.graph,
+                base_val_loss=base_val_loss,
+                base_params=base_params,
+                base_score=base_score,
+                tracker=tracker,
+                train_loss=train_loss,
+            )
+            learned_action, learned_node_type, _ = self.learned_controller.select_action(
+                learned_telemetry,
+                valid_actions=learned_valid_actions,
+                allowed_node_types=self.config.model.graph.allowed_node_types,
+                split="evo_val",
+            )
+            if learned_action == "keep":
+                self._step_cooldowns()
+                self.evolution_cycles_completed += 1
+                self.last_evolve_epoch = int(epoch)
+                if step is not None:
+                    self.last_evolve_step = int(step)
+                for node in model.graph.nodes.values():
+                    node.age += 1
+                if tracker is not None:
+                    tracker.prune_stale_entries(model.graph)
+                self.learned_controller.observe_outcome(
+                    action="keep",
+                    state=learned_telemetry,
+                    score_before=base_score.total,
+                    score_after=base_score.total,
+                    accepted=False,
+                    valid_actions=learned_valid_actions,
+                    allowed_node_types=self.config.model.graph.allowed_node_types,
+                    split="evo_val",
+                )
+                decision = EvolutionDecision(
+                    cycle=self.evolution_cycles_completed,
+                    epoch=int(epoch),
+                    trigger=trigger,
+                    accepted=False,
+                    operator="keep",
+                    reason="keep_structure",
+                    score_before=float(base_score.total),
+                    score_after=float(base_score.total),
+                    val_loss_before=float(base_val_loss),
+                    val_loss_after=float(base_val_loss),
+                    params_before=base_params,
+                    params_after=base_params,
+                    nodes_before=base_nodes,
+                    nodes_after=base_nodes,
+                    edges_before=base_edges,
+                    edges_after=base_edges,
+                    candidates_evaluated=0,
+                    mutation_details={},
+                    score_breakdown_after=base_score.to_dict(),
+                    eval_tokens=int(base_tokens),
+                    controller_type=controller_mode,
+                )
+                self.decisions.append(decision)
+                self._append_log(decision, log_path=log_path)
+                return decision
+
+            if learned_action == "add_node" and learned_node_type is not None:
+                builders = self._build_operator_builders(
+                    model, tracker=tracker, preferred_add_type=learned_node_type
+                )
+            candidates = (
+                [(learned_action, builders[learned_action])]
+                if learned_action in builders
+                else []
+            )
+        else:
+            candidates = (
+                candidate_overrides
+                if candidate_overrides is not None
+                else self.propose_candidates(model, tracker=tracker)
+            )
 
         best_candidate: dict[str, Any] | None = None
         attempted_ops: list[str] = []
@@ -946,7 +1305,7 @@ class SelfEvolutionController:
             adapted_opt = self.preserver.remap_snapshot(base_opt_snap, mutation, model=model)
             self.preserver.apply_to_optimizer(model, optimizer, adapted_opt)
 
-            # v0.3.0 finding: give zero-init add_node candidates 2x trial_steps to leave w_out=0.
+            # Give zero-init add_node candidates 2x trial_steps to move w_out off zero.
             trial_budget = (
                 2 * max(1, int(self.evo_cfg.trial_steps))
                 if op_name == "add_node"
@@ -981,6 +1340,7 @@ class SelfEvolutionController:
                     "mutation": mutation,
                     "score": cand_score,
                     "val_loss": cand_val_loss,
+                    "eval_tokens": cand_tokens,
                     "topology": copy.deepcopy(model.serialize_topology()),
                     "weights": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
                     "opt_snap": self.preserver.snapshot(model, optimizer),
@@ -1006,6 +1366,7 @@ class SelfEvolutionController:
 
             if improved_score or simplified_ok:
                 accepted = True
+                self.accepted_cycles += 1
                 reason = "score_improved" if improved_score else "parameter_simplification"
                 self._restore_snapshot(
                     model,
@@ -1017,6 +1378,7 @@ class SelfEvolutionController:
                 )
                 self._step_cooldowns(reset_op=best_candidate["op_name"])
             else:
+                self.rollback_cycles += 1
                 reason = "rollback_no_improvement" if math.isfinite(cand_score_obj.total) else "rollback_instability"
                 self._restore_snapshot(
                     model, optimizer, base_topology, base_weights, base_opt_snap, device
@@ -1031,10 +1393,34 @@ class SelfEvolutionController:
         # Increment evolution cycle counter and surviving node ages.
         self.evolution_cycles_completed += 1
         self.last_evolve_epoch = int(epoch)
+        if step is not None:
+            self.last_evolve_step = int(step)
         for node in model.graph.nodes.values():
             node.age += 1
         if tracker is not None:
             tracker.prune_stale_entries(model.graph)
+
+        if (
+            self.learned_controller is not None
+            and learned_telemetry is not None
+            and learned_action is not None
+        ):
+            observed_score_after = (
+                float(best_candidate["score"].total)
+                if best_candidate is not None
+                else float("inf")
+            )
+            self.learned_controller.observe_outcome(
+                action=learned_action,
+                state=learned_telemetry,
+                score_before=base_score.total,
+                score_after=observed_score_after,
+                accepted=accepted,
+                node_type=learned_node_type,
+                valid_actions=learned_valid_actions,
+                allowed_node_types=self.config.model.graph.allowed_node_types,
+                split="evo_val",
+            )
 
         final_params = count_active_params(model)
         final_nodes = len(model.graph.nodes)
@@ -1045,6 +1431,7 @@ class SelfEvolutionController:
             mut_details = best_candidate["mutation"].to_dict()
             bd_after = best_candidate["score"].to_dict()
             op_final = str(best_candidate["op_name"])
+            eval_tokens_final = int(best_candidate.get("eval_tokens", base_tokens))
         else:
             score_after = float(base_score.total)
             val_loss_after = float(base_val_loss)
@@ -1053,6 +1440,7 @@ class SelfEvolutionController:
             )
             bd_after = base_score.to_dict()
             op_final = str(best_candidate["op_name"]) if best_candidate is not None else None
+            eval_tokens_final = int(base_tokens)
 
         decision = EvolutionDecision(
             cycle=self.evolution_cycles_completed,
@@ -1074,6 +1462,8 @@ class SelfEvolutionController:
             candidates_evaluated=len(attempted_ops),
             mutation_details=mut_details,
             score_breakdown_after=bd_after,
+            eval_tokens=eval_tokens_final,
+            controller_type=controller_mode,
         )
         self.decisions.append(decision)
         self._append_log(decision, log_path=log_path)
@@ -1091,11 +1481,13 @@ class SelfEvolutionController:
         tracker: ContributionTracker | None = None,
         device: str | torch.device = "cpu",
         log_path: str | Path | None = None,
+        train_loss: float | None = None,
+        step: int | None = None,
     ) -> EvolutionDecision | None:
         """Check evolution trigger at end of `epoch` and run evolution cycle if triggered."""
         if not hasattr(model, "graph") or not hasattr(model, "serialize_topology"):
             return None
-        triggered, trigger_reason = self.should_trigger(epoch, val_loss)
+        triggered, trigger_reason = self.should_trigger(epoch, val_loss, step=step)
         if not triggered:
             return None
         return self.evaluate_and_step(
@@ -1109,4 +1501,6 @@ class SelfEvolutionController:
             tracker=tracker,
             device=device,
             log_path=log_path,
+            train_loss=train_loss,
+            step=step,
         )
