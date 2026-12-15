@@ -319,6 +319,7 @@ class RecursiveCore(nn.Module):
         graph_module: nn.Module,
         damping: float = 0.5,
         max_step_embed: int = 64,
+        decouple_step_embed: bool = True,
     ) -> None:
         super().__init__()
         if not (0.0 < damping <= 1.0):
@@ -327,10 +328,21 @@ class RecursiveCore(nn.Module):
         self.graph = graph_module
         self.damping = damping
         self.max_step_embed = max_step_embed
+        self.decouple_step_embed = bool(decouple_step_embed)
 
         self.step_norm = RMSNorm(hidden_dim)
         self.gate_proj = nn.Linear(2 * hidden_dim, hidden_dim)
         self.out_norm = RMSNorm(hidden_dim)
+
+        if self.decouple_step_embed:
+            self.step_gate_proj: nn.Linear | None = nn.Linear(2 * hidden_dim, hidden_dim)
+            self.step_proj: nn.Linear | None = nn.Linear(hidden_dim, hidden_dim, bias=False)
+            with torch.no_grad():
+                self.step_gate_proj.bias.fill_(-2.0)
+                nn.init.normal_(self.step_proj.weight, std=0.1 / math.sqrt(max(1, hidden_dim)))
+        else:
+            self.step_gate_proj = None
+            self.step_proj = None
 
         step_pe = SinusoidalPositionalEncoding._build_1d(max_step_embed, hidden_dim)
         self.register_buffer("step_pe", step_pe, persistent=False)
@@ -346,10 +358,10 @@ class RecursiveCore(nn.Module):
             )
             emb = torch.zeros(self.hidden_dim, dtype=torch.float32, device=device)
             emb[0::2] = torch.sin(t * div_term)
-            emb[1::2] = torch.cos(t * div_term)
+            emb[1::2] = torch.cos(t * div_term[: emb[1::2].shape[0]])
         return emb.view(1, 1, self.hidden_dim)
 
-    def step(
+    def step_with_intrinsic(
         self,
         h_t: torch.Tensor,
         u: torch.Tensor,
@@ -357,10 +369,22 @@ class RecursiveCore(nn.Module):
         t: int,
         carry_states: dict[str, torch.Tensor] | None = None,
         **graph_kwargs: Any,
-    ) -> torch.Tensor:
-        """Execute one shared-weight recursive refinement step."""
-        e_step = self._get_step_embedding(t, h_t.device)
-        s_t = self.step_norm(h_t + u + e_step)
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Execute one shared-weight recursive step returning ``(h_next, intrinsic_delta)``."""
+        e_step = self._get_step_embedding(t, h_t.device).to(dtype=h_t.dtype)
+        if (
+            self.decouple_step_embed
+            and self.step_gate_proj is not None
+            and self.step_proj is not None
+        ):
+            s_t_base = self.step_norm(h_t + u)
+            step_gate = torch.sigmoid(
+                self.step_gate_proj(torch.cat([h_t, e_step.expand_as(h_t)], dim=-1))
+            )
+            s_t = s_t_base + step_gate * self.step_proj(e_step)
+        else:
+            s_t = self.step_norm(h_t + u + e_step)
+
         if carry_states is not None and getattr(self.graph, "has_causal_nodes", lambda: False)():
             delta_h = self.graph(
                 s_t, attention_mask, carry_states=carry_states, **graph_kwargs
@@ -374,6 +398,27 @@ class RecursiveCore(nn.Module):
 
         if attention_mask is not None:
             h_next = h_next * attention_mask.float().unsqueeze(-1)
+        intrinsic_delta = h_next - h_t
+        return h_next, intrinsic_delta
+
+    def step(
+        self,
+        h_t: torch.Tensor,
+        u: torch.Tensor,
+        attention_mask: torch.Tensor | None,
+        t: int,
+        carry_states: dict[str, torch.Tensor] | None = None,
+        **graph_kwargs: Any,
+    ) -> torch.Tensor:
+        """Execute one shared-weight recursive refinement step."""
+        h_next, _ = self.step_with_intrinsic(
+            h_t,
+            u,
+            attention_mask,
+            t,
+            carry_states=carry_states,
+            **graph_kwargs,
+        )
         return h_next
 
     def forward(
@@ -393,12 +438,14 @@ class RecursiveCore(nn.Module):
             carry_states = {}
 
         for t in range(num_steps):
-            h_next = self.step(h_t, u, attention_mask, t, carry_states=carry_states)
+            h_next, intrinsic_delta = self.step_with_intrinsic(
+                h_t, u, attention_mask, t, carry_states=carry_states
+            )
             if mask_exp is not None:
-                diff = ((h_next - h_t) * mask_exp).flatten(start_dim=1).norm(dim=-1)
+                diff = (intrinsic_delta * mask_exp).flatten(start_dim=1).norm(dim=-1)
                 base = (h_t * mask_exp).flatten(start_dim=1).norm(dim=-1) + 1e-6
             else:
-                diff = (h_next - h_t).flatten(start_dim=1).norm(dim=-1)
+                diff = intrinsic_delta.flatten(start_dim=1).norm(dim=-1)
                 base = h_t.flatten(start_dim=1).norm(dim=-1) + 1e-6
             residuals.append(diff / base)
             states.append(h_next)
