@@ -292,8 +292,12 @@ class Trainer:
                     loss_computed=True,
                 )
             if self.train_config.grad_clip_norm > 0.0:
+                sorted_params = [
+                    p
+                    for _, p in sorted(self.model.named_parameters(), key=lambda kv: kv[0])
+                ]
                 grad_norm = torch.nn.utils.clip_grad_norm_(
-                    self.model.parameters(), max_norm=float(self.train_config.grad_clip_norm)
+                    sorted_params, max_norm=float(self.train_config.grad_clip_norm)
                 )
                 if not torch.isfinite(grad_norm):
                     raise FloatingPointError(
