@@ -63,12 +63,38 @@ def _graph_param_count(graph: ComputationalGraph) -> int:
 
 
 def _estimate_widen_added_params(node: NodeModule, delta_r: int) -> int:
+    """Compute exact parameter delta from widening `node.rank` by `delta_r`."""
     if delta_r <= 0:
         return 0
     d = node.hidden_dim
     if node.node_type == NodeType.GLU_MLP:
         # w_gate (d*delta + delta), w_val (d*delta + delta), w_out (delta*d)
         return (3 * d + 2) * delta_r
+    if node.node_type in {NodeType.CAUSAL_GATED, NodeType.CAUSAL_CONV_SCAN}:
+        # causal.w_val (d*delta + delta), causal.w_gate (d*delta + delta), causal.w_out (delta*d)
+        return (3 * d + 2) * delta_r
+    if node.node_type == NodeType.CAUSAL_BIDIR:
+        causal = node.causal
+        old_fwd = int(causal._r_fwd)
+        old_bwd = int(causal._r_bwd)
+        new_rank = node.rank + int(delta_r)
+        new_fwd = max(old_fwd, new_rank // 2)
+        new_bwd = max(old_bwd, new_rank - new_fwd)
+        actual_delta = (new_fwd - old_fwd) + (new_bwd - old_bwd)
+        return (3 * d + 2) * actual_delta
+    if node.node_type == NodeType.CAUSAL_GRU:
+        causal = node.causal
+        if causal._gru_bidirectional:
+            old_h = int(causal._gru_hidden)
+            new_h = max(old_h, (node.rank + int(delta_r)) // 2)
+            d_h = new_h - old_h
+            if d_h <= 0:
+                return 0
+            d_s = 2 * d_h
+            return (2 * d + 1) * d_s + 18 * (new_h * new_h - old_h * old_h) + 12 * d_h
+        r_old = node.rank
+        r_new = r_old + int(delta_r)
+        return (2 * d + 7) * delta_r + 6 * (r_new * r_new - r_old * r_old)
     # LOW_RANK_FFN, TOKEN_CONV_MIX, GLOBAL_CTX_MIX: in (d*delta + delta) + out (delta*d)
     return (2 * d + 1) * delta_r
 
@@ -585,6 +611,206 @@ class StructuralPlasticity:
             edge_rescalings=combined_rescalings,
             added_param_names=add_rec.added_param_names,
             removed_param_names=prune_rec.removed_param_names,
+        )
+
+    @staticmethod
+    def estimate_widen_added_params(node: NodeModule, delta_r: int) -> int:
+        """Public helper estimating exact added parameter count for widening `node`."""
+        return _estimate_widen_added_params(node, delta_r)
+
+    @staticmethod
+    def verify_dag_invariants(graph: ComputationalGraph) -> bool:
+        """Verify strict acyclicity, __in__ -> __out__ connectivity, and adjacency consistency."""
+        if not graph.has_path_in_to_out():
+            return False
+        ordered = graph.topological_nodes()
+        orders = [graph.topo_order[nid] for nid in ordered]
+        if orders != sorted(orders):
+            return False
+        for key in graph.edge_weights.keys():
+            src, dst = parse_edge_key(key)
+            if src not in graph.topo_order or dst not in graph.topo_order:
+                return False
+            if graph.topo_order[src] >= graph.topo_order[dst]:
+                return False
+        for dst, srcs in graph.adjacency.items():
+            for src in srcs:
+                if edge_key(src, dst) not in graph.edge_weights:
+                    return False
+        return True
+
+    @staticmethod
+    def select_widen_target(
+        graph: ComputationalGraph,
+        tracker: ContributionTracker | None = None,
+        max_rank: int = 48,
+        rank_step: int = 8,
+        max_params: int | None = None,
+        current_total_params: int | None = None,
+    ) -> str | None:
+        """Select highest-leverage widenable node balancing utility, saliency, and budget."""
+        base_params = (
+            int(current_total_params)
+            if current_total_params is not None
+            else _graph_param_count(graph)
+        )
+        scored: list[tuple[float, str]] = []
+        for nid in graph.topological_nodes():
+            node: NodeModule = graph.nodes[nid]  # type: ignore[assignment]
+            if node.rank >= max_rank:
+                continue
+            actual_delta = min(node.rank + max(1, int(rank_step)), int(max_rank)) - node.rank
+            if actual_delta <= 0:
+                continue
+            added = _estimate_widen_added_params(node, actual_delta)
+            if added <= 0:
+                continue
+            if max_params is not None and base_params + added > int(max_params):
+                continue
+
+            if tracker is not None and nid in tracker.node_metrics:
+                nm = tracker.node_metrics[nid]
+                saturation_headroom = 1.0 / (1.0 + float(node.rank) / max(1.0, float(max_rank)))
+                leverage = (
+                    (0.5 + nm.cost_adjusted_utility + nm.utility)
+                    * (1.0 + nm.grad_saliency + nm.step_variance)
+                    * saturation_headroom
+                )
+            else:
+                leverage = 1.0 / (1.0 + float(node.rank) / max(1.0, float(max_rank)))
+            scored.append((leverage, nid))
+
+        if not scored:
+            return None
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return scored[0][1]
+
+    @staticmethod
+    def select_rewire_candidates(
+        graph: ComputationalGraph,
+        tracker: ContributionTracker | None = None,
+        max_pairs: int = 4,
+    ) -> list[tuple[tuple[str, str], tuple[str, str]]]:
+        """Rank safe (drop_edge, add_edge) rewiring pairs using alignment & utilization."""
+        sources = [INPUT_NODE, *graph.topological_nodes()]
+        targets = [*graph.topological_nodes(), OUTPUT_NODE]
+        missing_edges = [
+            (u, v)
+            for u in sources
+            for v in targets
+            if graph.topo_order[u] < graph.topo_order[v]
+            and edge_key(u, v) not in graph.edge_weights
+        ]
+        if not missing_edges:
+            return []
+
+        aligns = tracker.compute_edge_alignments(graph) if tracker is not None else {}
+        scored_adds: list[tuple[float, tuple[str, str]]] = []
+        for u, v in missing_edges:
+            align_score = aligns.get((u, v), 0.0)
+            # Small topological span tie-breaker encourages long-range shortcuts when unaligned.
+            span = float(graph.topo_order[v] - graph.topo_order[u]) / 1_000_000.0
+            scored_adds.append((align_score + 1e-4 * span, (u, v)))
+        scored_adds.sort(key=lambda item: (-item[0], item[1]))
+
+        edge_utils = tracker.compute_edge_utilities(graph) if tracker is not None else {}
+
+        def _drop_priority(kv: tuple[str, nn.Parameter]) -> tuple[float, float, str]:
+            ek, w_param = kv
+            w_abs = float(w_param.detach().abs().item())
+            em = edge_utils.get(ek)
+            util = em.utilization if (em is not None and em.samples_seen > 0) else w_abs
+            return (util, w_abs, ek)
+
+        weak_edges = sorted(graph.edge_weights.items(), key=_drop_priority)
+        pairs: list[tuple[tuple[str, str], tuple[str, str]]] = []
+
+        for _, add_pair in scored_adds:
+            add_src, add_dst = add_pair
+            for ek, _ in weak_edges:
+                drop_src, drop_dst = parse_edge_key(ek)
+                if (drop_src, drop_dst) == add_pair:
+                    continue
+                post_in = (
+                    len(graph.adjacency.get(drop_dst, []))
+                    - 1
+                    + (1 if add_dst == drop_dst else 0)
+                )
+                post_out = (
+                    len(graph.outgoing_edges(drop_src))
+                    - 1
+                    + (1 if add_src == drop_src else 0)
+                )
+                if (
+                    post_in >= 1
+                    and post_out >= 1
+                    and graph.has_path_in_to_out(excluded_edge=(drop_src, drop_dst))
+                ):
+                    pairs.append(((drop_src, drop_dst), add_pair))
+                    break
+            if len(pairs) >= max_pairs:
+                break
+        return pairs
+
+    @staticmethod
+    def select_specialization_placement(
+        graph: ComputationalGraph,
+        tracker: ContributionTracker | None = None,
+    ) -> tuple[str, str]:
+        """Choose highest-leverage valid (src_id, dst_id) endpoints for module insertion."""
+        dst_id = OUTPUT_NODE
+        if tracker is not None:
+            grad_norms = tracker.compute_input_grad_norms(graph)
+            if grad_norms:
+                dst_id = max(grad_norms.items(), key=lambda kv: (kv[1], kv[0]))[0]
+
+        valid_srcs = [INPUT_NODE] + [
+            nid
+            for nid in graph.topological_nodes()
+            if graph.topo_order[nid] < graph.topo_order[dst_id]
+        ]
+        if len(valid_srcs) > 1 and tracker is not None and tracker.node_metrics:
+            # Pick highest-utility valid upstream node (or INPUT_NODE if none have positive utility).
+            best_upstream = max(
+                valid_srcs[1:],
+                key=lambda nid: (
+                    tracker.node_metrics[nid].utility if nid in tracker.node_metrics else 0.0,
+                    graph.topo_order[nid],
+                ),
+            )
+            src_id = (
+                best_upstream
+                if best_upstream in tracker.node_metrics
+                and tracker.node_metrics[best_upstream].utility > 0.0
+                else (valid_srcs[-1] if dst_id == OUTPUT_NODE else INPUT_NODE)
+            )
+        else:
+            src_id = valid_srcs[-1] if len(valid_srcs) > 1 and dst_id == OUTPUT_NODE else INPUT_NODE
+        return src_id, dst_id
+
+    @staticmethod
+    def specialize_node_zero_init(
+        graph: ComputationalGraph,
+        node_type: NodeType | str,
+        tracker: ContributionTracker | None = None,
+        rank: int = 24,
+        max_nodes: int | None = 16,
+        max_params: int | None = 250_000,
+        current_total_params: int | None = None,
+    ) -> MutationRecord:
+        """Insert a specialized NodeModule (e.g. CausalNode) at optimal DAG placement."""
+        src_id, dst_id = StructuralPlasticity.select_specialization_placement(
+            graph, tracker=tracker
+        )
+        return StructuralPlasticity.add_node_zero_init(
+            graph=graph,
+            src_id=src_id,
+            dst_id=dst_id,
+            node_type=node_type,
+            rank=rank,
+            max_nodes=max_nodes,
+            max_params=max_params,
+            current_total_params=current_total_params,
         )
 
 
