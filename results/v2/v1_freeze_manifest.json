@@ -188,9 +188,9 @@
     "ood_sweep_lengths": [8, 12, 16, 20, 28, 36, 48],
     "benchmark_vera_full_vs_small_gru": {
       "parity_cumulative": {"vera_full_acc": 0.7564509197772148, "small_gru_acc": 0.9104552818339228},
-      "sorting": {"vera_full_acc": 0.2943647538364444, "small_gru_acc": 0.4969000908023007},
-      "balanced_parens": {"vera_full_acc": 0.7333333333333333, "small_gru_acc": 0.8233333333333334},
-      "grid_symbolic": {"vera_full_acc": 0.8092948717948718, "small_gru_acc": 0.8165865384615385}
+      "sorting": {"vera_full_acc": 0.2943647538364444, "small_gru_acc": 0.4968685526056334},
+      "balanced_parens": {"vera_full_acc": 0.7333333333333334, "small_gru_acc": 0.8233333333333334},
+      "grid_symbolic": {"vera_full_acc": 0.8093055555555555, "small_gru_acc": 0.8165972222222222}
     },
     "v0_1_0_unsolved_tasks": {
       "modular_arithmetic": {"StaticRecursiveModel": 0.084, "MLPBaseline": 0.066, "UnrolledResNet": 0.086},
