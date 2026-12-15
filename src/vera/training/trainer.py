@@ -16,7 +16,11 @@ from torch.utils.data import DataLoader
 
 from vera.data.base import TaskSpec
 from vera.training.checkpoint import load_checkpoint, save_checkpoint
-from vera.training.losses import TaskLossAdapter, compute_ponder_task_loss
+from vera.training.losses import (
+    TaskLossAdapter,
+    compute_multistep_refinement_loss,
+    compute_ponder_task_loss,
+)
 from vera.utils.config import VERAConfig
 from vera.utils.profiling import configure_cpu_threads, count_active_params, get_rss_mb
 
@@ -49,6 +53,9 @@ class TrainConfig:
     ponder_prior_lambda: float = 0.30
     ponder_beta: float = 0.01
     eval_halting_mode: str | None = None
+    multistep_supervision: bool = False
+    multistep_weight: float = 0.25
+    t_min: int = 2
 
     @classmethod
     def from_vera_config(cls, cfg: VERAConfig, **overrides: Any) -> TrainConfig:
@@ -68,6 +75,11 @@ class TrainConfig:
             "experiments_dir": str(cfg.paths.experiments_dir),
             "ponder_prior_lambda": float(cfg.computation.ponder_prior_lambda),
             "ponder_beta": float(cfg.computation.ponder_beta),
+            "multistep_supervision": bool(
+                getattr(cfg.computation, "multistep_supervision", False)
+            ),
+            "multistep_weight": float(getattr(cfg.computation, "multistep_weight", 0.25)),
+            "t_min": int(getattr(cfg.computation, "t_min", 2)),
         }
         kwargs.update(overrides)
         return cls(**kwargs)
@@ -216,10 +228,19 @@ class Trainer:
                 and has_graph
                 and (batch_idx % self.track_every_n_batches == 0)
             )
+            forward_kwargs: dict[str, Any] = {}
             if should_track:
-                output = self.model(batch, record_hooks=True)
-            else:
-                output = self.model(batch)
+                forward_kwargs["record_hooks"] = True
+            if self.train_config.multistep_supervision and hasattr(
+                self.model, "halting_controller"
+            ):
+                forward_kwargs["decode_all_steps"] = True
+
+            output = (
+                self.model(batch, **forward_kwargs)
+                if forward_kwargs
+                else self.model(batch)
+            )
             logits = output["logits"] if isinstance(output, dict) else output.logits
             all_step_logits = (
                 output["all_step_logits"]
@@ -242,6 +263,18 @@ class Trainer:
                     batch,
                     prior_lambda=float(self.train_config.ponder_prior_lambda),
                     ponder_beta=float(self.train_config.ponder_beta),
+                )
+            elif (
+                self.train_config.multistep_supervision
+                and all_step_logits is not None
+                and len(all_step_logits) > 1
+            ):
+                loss = compute_multistep_refinement_loss(
+                    self.loss_adapter,
+                    output,
+                    batch,
+                    step_weight=float(self.train_config.multistep_weight),
+                    t_min=int(self.train_config.t_min),
                 )
             else:
                 loss = self.loss_adapter.compute_loss(logits, batch)
