@@ -413,11 +413,46 @@ def compute_ponder_task_loss(
     return expected_task_loss + float(ponder_beta) * kl
 
 
+def compute_multistep_refinement_loss(
+    loss_adapter: TaskLossAdapter,
+    output: Any,
+    batch: TaskBatch,
+    step_weight: float = 0.3,
+    t_min: int = 2,
+) -> Tensor:
+    """Combine final-step task loss with progressively weighted intermediate-step losses."""
+    logits = output["logits"] if isinstance(output, dict) else output.logits
+    all_step_logits = (
+        output["all_step_logits"]
+        if isinstance(output, dict)
+        else getattr(output, "all_step_logits", None)
+    )
+    final_loss = loss_adapter.compute_loss(logits, batch)
+    if not all_step_logits or len(all_step_logits) <= 1 or float(step_weight) <= 0.0:
+        return final_loss
+
+    num_steps = len(all_step_logits)
+    start_idx = max(0, min(num_steps - 1, int(t_min) - 1))
+    indices = list(range(start_idx, num_steps - 1))
+    if not indices:
+        indices = list(range(0, num_steps - 1))
+
+    raw_weights = [float(idx + 1) for idx in indices]
+    weight_sum = sum(raw_weights)
+    aux_loss = final_loss.new_zeros(())
+    for w, idx in zip(raw_weights, indices):
+        step_loss = loss_adapter.compute_loss(all_step_logits[idx], batch)
+        aux_loss = aux_loss + (w / weight_sum) * step_loss
+
+    return final_loss + float(step_weight) * aux_loss
+
+
 __all__ = [
     "TaskLossAdapter",
     "compute_binary_f1",
     "compute_exact_match",
     "compute_macro_f1",
+    "compute_multistep_refinement_loss",
     "compute_ponder_task_loss",
     "compute_token_accuracy",
     "ponder_kl_loss",
