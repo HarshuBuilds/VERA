@@ -243,6 +243,8 @@ class _RandomGrowthController(SelfEvolutionController):
         device: str | torch.device = "cpu",
         candidate_overrides: Any = None,
         log_path: Any = None,
+        train_loss: float | None = None,
+        step: int | None = None,
     ) -> EvolutionDecision:
         adapter = loss_adapter or TaskLossAdapter()
         graph = model.graph
@@ -279,6 +281,8 @@ class _RandomGrowthController(SelfEvolutionController):
 
         self.evolution_cycles_completed += 1
         self.last_evolve_epoch = int(epoch)
+        if step is not None:
+            self.last_evolve_step = int(step)
         for node in model.graph.nodes.values():
             node.age += 1
 
