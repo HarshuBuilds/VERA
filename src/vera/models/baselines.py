@@ -30,6 +30,7 @@ class ModelOutput:
     state_residuals: list[torch.Tensor]
     halting_probs: torch.Tensor | None = None
     step_distribution: torch.Tensor | None = None
+    effective_recurrent_steps: torch.Tensor | None = None
 
     def __getitem__(self, key: str) -> Any:
         return getattr(self, key)
@@ -199,11 +200,19 @@ class MLPBaseline(nn.Module):
         cls, task_spec: Any, config: Any, depth: int = 4, hidden_dim: int | None = None
     ) -> MLPBaseline:
         model_cfg = _get_field(config, "model", config)
+        budget_cfg = _get_field(model_cfg, "budget", {})
+        resolved_hidden = (
+            hidden_dim
+            if hidden_dim is not None
+            else _get_field(budget_cfg, "baseline_hidden_dim", None)
+        )
+        if resolved_hidden is None:
+            resolved_hidden = _get_field(model_cfg, "hidden_dim", 48)
         return cls(
             input_kind=_get_field(task_spec, "input_kind", "tokens"),
             output_dim=int(_get_field(task_spec, "output_dim")),
             task_mode=_get_field(task_spec, "task_mode"),
-            hidden_dim=int(hidden_dim or _get_field(model_cfg, "hidden_dim", 48)),
+            hidden_dim=int(resolved_hidden),
             depth=depth,
             vocab_size=_get_field(task_spec, "vocab_size"),
             input_dim=_get_field(task_spec, "input_dim"),
@@ -258,6 +267,7 @@ class UnrolledResNet(nn.Module):
         self.hidden_dim = hidden_dim
         self.num_blocks = num_blocks
         self.damping = damping
+        self.expansion = int(expansion)
         self.task_mode = _normalize_task_mode(task_mode)
 
         self.input_adapter = InputAdapter(
@@ -281,23 +291,68 @@ class UnrolledResNet(nn.Module):
         config: Any,
         num_blocks: int | None = None,
         hidden_dim: int | None = None,
+        expansion: int | None = None,
     ) -> UnrolledResNet:
         model_cfg = _get_field(config, "model", config)
         comp_cfg = _get_field(config, "computation", {})
+        budget_cfg = _get_field(model_cfg, "budget", {})
+        data_cfg = _get_field(config, "data", {})
+
         resolved_blocks = (
             num_blocks if num_blocks is not None else int(_get_field(comp_cfg, "t_max", 6))
         )
-        return cls(
-            input_kind=_get_field(task_spec, "input_kind", "tokens"),
-            output_dim=int(_get_field(task_spec, "output_dim")),
-            task_mode=_get_field(task_spec, "task_mode"),
-            hidden_dim=int(hidden_dim or _get_field(model_cfg, "hidden_dim", 48)),
-            num_blocks=resolved_blocks,
-            vocab_size=_get_field(task_spec, "vocab_size"),
-            input_dim=_get_field(task_spec, "input_dim"),
-            pos_mode=_infer_pos_mode(task_spec, config),
-            damping=float(_get_field(model_cfg, "damping", 0.5)),
+        cfg_expansion = _get_field(model_cfg, "resnet_expansion", None)
+        resolved_expansion = (
+            int(expansion)
+            if expansion is not None
+            else (int(cfg_expansion) if cfg_expansion is not None else 2)
         )
+        explicit_hidden = hidden_dim is not None
+        cfg_baseline_dim = _get_field(budget_cfg, "baseline_hidden_dim", None)
+        resolved_hidden = (
+            int(hidden_dim)
+            if explicit_hidden
+            else int(
+                cfg_baseline_dim
+                if cfg_baseline_dim is not None
+                else _get_field(model_cfg, "hidden_dim", 48)
+            )
+        )
+
+        common_kwargs: dict[str, Any] = {
+            "input_kind": _get_field(task_spec, "input_kind", "tokens"),
+            "output_dim": int(_get_field(task_spec, "output_dim")),
+            "task_mode": _get_field(task_spec, "task_mode"),
+            "num_blocks": resolved_blocks,
+            "vocab_size": _get_field(task_spec, "vocab_size"),
+            "input_dim": _get_field(task_spec, "input_dim"),
+            "pos_mode": _infer_pos_mode(task_spec, config),
+            "damping": float(_get_field(model_cfg, "damping", 0.5)),
+        }
+        model = cls(
+            **common_kwargs,
+            hidden_dim=resolved_hidden,
+            expansion=resolved_expansion,
+        )
+
+        # Auto-cap expansion/hidden_dim when V2 budget controls are active.
+        max_params = _get_field(budget_cfg, "max_params", None)
+        v2_active = cfg_expansion is not None or bool(_get_field(data_cfg, "v2_mode", False))
+        if max_params is not None and v2_active and not explicit_hidden and expansion is None:
+            cap = int(max_params)
+            while sum(p.numel() for p in model.parameters() if p.requires_grad) > cap:
+                if resolved_expansion > 1:
+                    resolved_expansion = 1
+                elif resolved_hidden > 8:
+                    resolved_hidden = max(8, resolved_hidden - 8)
+                else:
+                    break
+                model = cls(
+                    **common_kwargs,
+                    hidden_dim=resolved_hidden,
+                    expansion=resolved_expansion,
+                )
+        return model
 
     def forward(self, batch: Any, **_: Any) -> ModelOutput:
         inputs, attention_mask, grid_shape = _extract_batch(batch)
@@ -353,6 +408,9 @@ class SmallGRUBaseline(nn.Module):
         self.hidden_dim = int(hidden_dim)
         self.num_layers = int(num_layers)
         self.bidirectional = bool(bidirectional)
+        self.effective_recurrent_steps_per_token = self.num_layers * (
+            2 if self.bidirectional else 1
+        )
         self.task_mode = _normalize_task_mode(task_mode)
 
         if gru_hidden_dim is not None:
@@ -386,6 +444,10 @@ class SmallGRUBaseline(nn.Module):
             hidden_dim=self.hidden_dim, output_dim=output_dim, task_mode=task_mode
         )
 
+    def effective_recurrent_steps_for_length(self, seq_len: int) -> int:
+        """Return total sequential recurrent updates across layers and directions for length `L`."""
+        return max(1, int(seq_len)) * self.effective_recurrent_steps_per_token
+
     @classmethod
     def from_task_spec(
         cls,
@@ -394,18 +456,28 @@ class SmallGRUBaseline(nn.Module):
         num_layers: int = 2,
         bidirectional: bool = True,
         hidden_dim: int | None = None,
+        gru_hidden_dim: int | None = None,
     ) -> SmallGRUBaseline:
         model_cfg = _get_field(config, "model", config)
+        budget_cfg = _get_field(model_cfg, "budget", {})
+        resolved_hidden = (
+            hidden_dim
+            if hidden_dim is not None
+            else _get_field(budget_cfg, "baseline_hidden_dim", None)
+        )
+        if resolved_hidden is None:
+            resolved_hidden = _get_field(model_cfg, "hidden_dim", 48)
         return cls(
             input_kind=_get_field(task_spec, "input_kind", "tokens"),
             output_dim=int(_get_field(task_spec, "output_dim")),
             task_mode=_get_field(task_spec, "task_mode"),
-            hidden_dim=int(hidden_dim or _get_field(model_cfg, "hidden_dim", 48)),
+            hidden_dim=int(resolved_hidden),
             num_layers=num_layers,
             bidirectional=bidirectional,
             vocab_size=_get_field(task_spec, "vocab_size"),
             input_dim=_get_field(task_spec, "input_dim"),
             pos_mode=_infer_pos_mode(task_spec, config),
+            gru_hidden_dim=gru_hidden_dim,
         )
 
     def forward(self, batch: Any, **_: Any) -> ModelOutput:
@@ -423,9 +495,18 @@ class SmallGRUBaseline(nn.Module):
                 packed_out, batch_first=True, total_length=seq_len
             )
             out_seq = self.out_proj(out_seq) * attention_mask.float().unsqueeze(-1)
+            eff_steps = (
+                lengths.to(inputs.device) * self.effective_recurrent_steps_per_token
+            )
         else:
             out_seq, _ = self.gru(x)
             out_seq = self.out_proj(out_seq)
+            eff_steps = torch.full(
+                (inputs.shape[0],),
+                self.effective_recurrent_steps_for_length(seq_len),
+                dtype=torch.long,
+                device=inputs.device,
+            )
 
         logits = self.decoder(out_seq, attention_mask=attention_mask)
         steps_taken = torch.full(
@@ -436,6 +517,7 @@ class SmallGRUBaseline(nn.Module):
             all_step_logits=[logits],
             steps_taken=steps_taken,
             state_residuals=[],
+            effective_recurrent_steps=eff_steps,
         )
 
 
@@ -482,16 +564,19 @@ class SmallTransformerBaseline(nn.Module):
         vocab_size: int | None = None,
         input_dim: int | None = None,
         pos_mode: Literal["1d", "2d", "none"] = "1d",
+        dropout: float = 0.0,
     ) -> None:
         super().__init__()
         self.hidden_dim = int(hidden_dim)
         self.num_layers = int(num_layers)
         self.num_heads = int(num_heads)
+        self.dropout = float(dropout)
         if self.hidden_dim % self.num_heads != 0:
             raise ValueError(
                 f"hidden_dim ({self.hidden_dim}) must be divisible by num_heads ({self.num_heads})"
             )
         resolved_ffn = int(ffn_dim) if ffn_dim is not None else self.hidden_dim
+        self.ffn_dim = resolved_ffn
         self.task_mode = _normalize_task_mode(task_mode)
 
         self.input_adapter = InputAdapter(
@@ -520,19 +605,29 @@ class SmallTransformerBaseline(nn.Module):
         num_heads: int = 4,
         hidden_dim: int | None = None,
         ffn_dim: int | None = None,
+        dropout: float = 0.0,
     ) -> SmallTransformerBaseline:
         model_cfg = _get_field(config, "model", config)
+        budget_cfg = _get_field(model_cfg, "budget", {})
+        resolved_hidden = hidden_dim
+        if resolved_hidden is None:
+            cand_base = _get_field(budget_cfg, "baseline_hidden_dim", None)
+            if cand_base is not None and int(cand_base) % int(num_heads) == 0:
+                resolved_hidden = int(cand_base)
+            else:
+                resolved_hidden = int(_get_field(model_cfg, "hidden_dim", 48))
         return cls(
             input_kind=_get_field(task_spec, "input_kind", "tokens"),
             output_dim=int(_get_field(task_spec, "output_dim")),
             task_mode=_get_field(task_spec, "task_mode"),
-            hidden_dim=int(hidden_dim or _get_field(model_cfg, "hidden_dim", 48)),
+            hidden_dim=int(resolved_hidden),
             num_layers=num_layers,
             num_heads=num_heads,
             ffn_dim=ffn_dim,
             vocab_size=_get_field(task_spec, "vocab_size"),
             input_dim=_get_field(task_spec, "input_dim"),
             pos_mode=_infer_pos_mode(task_spec, config),
+            dropout=dropout,
         )
 
     def forward(self, batch: Any, **_: Any) -> ModelOutput:
@@ -561,4 +656,5 @@ class SmallTransformerBaseline(nn.Module):
             all_step_logits=[logits],
             steps_taken=steps_taken,
             state_residuals=[],
+            effective_recurrent_steps=steps_taken,
         )
