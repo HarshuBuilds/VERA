@@ -266,6 +266,7 @@ def verify_modular_expr(tokens: Any, mod: int = 13) -> int:
 def _bfs_reachable(
     grid: list[list[int]],
     source: tuple[int, int],
+    stop_at: tuple[int, int] | None = None,
 ) -> dict[tuple[int, int], tuple[int, int] | None]:
     """Run deterministic 4-neighbor BFS from `source`, avoiding obstacle cells (`2`)."""
     height = len(grid)
@@ -276,6 +277,8 @@ def _bfs_reachable(
 
     while queue:
         r, c = queue.popleft()
+        if stop_at is not None and (r, c) == stop_at:
+            continue
         for dr, dc in directions:
             nr, nc = r + dr, c + dc
             if 0 <= nr < height and 0 <= nc < width:
@@ -364,7 +367,7 @@ def simulate_grid_transform(grid_in: Any, regime: str) -> list[list[int]]:
         return out
 
     # regime == "combined": multi-hop BFS shortest path around obstacles
-    parent = _bfs_reachable(grid, src)
+    parent = _bfs_reachable(grid, src, stop_at=tgt)
     for r in range(height):
         for c in range(width):
             if grid[r][c] == 2:
