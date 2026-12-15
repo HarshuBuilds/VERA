@@ -1,0 +1,214 @@
+{
+  "manifest_version": "1.0",
+  "audit_milestone": "V2.0.1",
+  "generated_utc": "2026-12-15T18:46:00Z",
+  "git": {
+    "v1_commit_sha": "8f6f97580cc15bdf453e2847923740927ccf2f35",
+    "v1_commit_short": "8f6f975",
+    "v1_tag": "v1.0.0",
+    "v1_tag_object_sha": "6bdde9341617da948e5556addb7d753f4f3bca9c",
+    "existing_tags": [
+      "v0.0.1",
+      "v0.1.0",
+      "v0.2.0",
+      "v0.3.0",
+      "v0.4.0",
+      "v1.0.0"
+    ],
+    "auditor_branch": "swarm-auditor-430a03c3",
+    "base_branch": "v2"
+  },
+  "environment": {
+    "os": "Windows-11-10.0.26200-SP0 AMD64",
+    "cpu_name": "Intel(R) Core(TM) i7-10510U CPU @ 1.80GHz",
+    "cpu_physical_cores": 4,
+    "cpu_logical_processors": 8,
+    "ram_bytes": 8367099904,
+    "python_version": "3.13.14",
+    "packages": {
+      "vera": "1.0.0",
+      "torch": "2.12.0+cpu",
+      "cuda_available": false,
+      "dtype": "float32",
+      "numpy": "2.4.6",
+      "scikit-learn": "1.9.0",
+      "matplotlib": "3.11.2",
+      "pyyaml": "6.0.3",
+      "pytest": "9.1.1"
+    }
+  },
+  "config_hashes_sha256": {
+    "configs/cpu_small.yaml": "365e62606e0ede53cfb482887011b7d0f7df1c5466dfc476af6ba4b1f49921de",
+    "configs/cpu_medium.yaml": "28f4416a52ff4fbeef29cacd9818354983df74d9c73e51bfd4c38e78e4682906",
+    "configs/experiments.yaml": "17ed9cfb3945f7725dc352ee3113305f92cddf19d058c7bd1ee4a0112ceefc3d",
+    "pyproject.toml": "5d8fd0c1f1fb6418552fade430173ac64c8fadf147f5d643f0f0c108f66fab0e",
+    "requirements.txt": "d5b916a2a36ebd8609516e1acd7e98536a74678c494bbbcf048409ed87e7b097"
+  },
+  "results_hashes_sha256": {
+    "results/tables/benchmark_summary.json": "062506f590bdd74e87d8b666740108626ce74fa85f6b7e749ae1d48b6e24b8ea",
+    "results/tables/ablation_summary.json": "28163cef7e2fb88a1fee2389869abd7973a23231395d392e2bd6589000cc12d5",
+    "results/tables/ood_sweep_summary.json": "647ebf538885969847ad36a8e27e5f958f64df48faf0c0216bd06db54a936f39",
+    "results/v0.1.0/baseline_summary.json": "be4eee6c35cc5aeaa7edc879e6be2014c80a9d47a141e0e1e0691f618da4da01",
+    "results/v0.2.0/plasticity_summary.json": "881ae348d58f1e860a38d4c2b5b81baffac4f8463bf69868616512df22df9b37",
+    "results/v0.3.0/evolution_summary.json": "ef9c41626e186121b18b41eab2507afbd1b3499ef7ab470e7ffc8a6cf4dc0160",
+    "results/v0.4.0/adaptive_summary.json": "12309535887cf9d2e2a2dd89341c9faaefd3582a2329c3af8ee4ba6f5c704f21"
+  },
+  "seeds": {
+    "default_yaml_seed": 42,
+    "phase_runs_v0_1_to_v0_4": [42],
+    "ood_sweep_seed": 42,
+    "benchmark_and_ablation_seeds": [42, 123, 456]
+  },
+  "test_suite_verification": {
+    "command": "python -m pytest -v",
+    "passed": 99,
+    "failed": 0,
+    "skipped": 0,
+    "runtime_sec": 317.72,
+    "test_files": [
+      "tests/test_phase1_core.py",
+      "tests/test_phase1_tasks.py",
+      "tests/test_phase1_training.py",
+      "tests/test_phase2_graph.py",
+      "tests/test_phase2_plasticity.py",
+      "tests/test_phase3_evolution.py",
+      "tests/test_phase3_integration.py",
+      "tests/test_phase4_halting.py",
+      "tests/test_phase4_integration.py",
+      "tests/test_phase5_baselines_plots.py",
+      "tests/test_phase5_benchmarks.py"
+    ]
+  },
+  "cli_and_checkpoint_verification": {
+    "cli_version": "vera 1.0.0",
+    "checkpoints_location_note": "checkpoints/**/*.pt are gitignored and reside in the main repository checkout rather than git worktrees",
+    "inspected_checkpoints": [
+      {
+        "path": "checkpoints/v0.4.0/parity_cumulative_vera_adaptive_evolve_best.pt",
+        "status": "ok",
+        "schema_version": "1.0",
+        "vera_version": "0.4.0",
+        "model_type": "VERAModel",
+        "epoch": 12,
+        "active_params": 20491,
+        "nodes": 3,
+        "edges": 7,
+        "eval_ood_test_t16_hybrid": {
+          "loss": 1.1867,
+          "token_accuracy": 0.7199,
+          "exact_match": 0.09,
+          "mean_steps": 16.0,
+          "compute_savings": 0.0
+        }
+      },
+      {
+        "path": "checkpoints/v0.4.0/grid_symbolic_vera_adaptive_evolve_best.pt",
+        "status": "ok",
+        "schema_version": "1.0",
+        "vera_version": "0.4.0",
+        "model_type": "VERAModel",
+        "epoch": 11,
+        "active_params": 19959,
+        "nodes": 3,
+        "edges": 8,
+        "eval_test_hybrid": {
+          "loss": 0.4688,
+          "cell_accuracy": 0.809,
+          "exact_match": 0.122,
+          "mean_steps": 5.34,
+          "compute_savings": 0.11
+        }
+      },
+      {
+        "path": "checkpoints/v0.1.0/parity_cumulative_StaticRecursiveModel_best.pt",
+        "status": "ok",
+        "schema_version": "1.0",
+        "vera_version": "0.1.0",
+        "model_type": "StaticRecursiveModel",
+        "epoch": 10,
+        "active_params": 26786,
+        "eval_test": {
+          "loss": 0.0943,
+          "token_accuracy": 0.9384,
+          "exact_match": 0.668,
+          "mean_steps": 6.0
+        },
+        "eval_ood_test_t16": {
+          "loss": 0.8658,
+          "token_accuracy": 0.7676,
+          "exact_match": 0.174,
+          "mean_steps": 16.0
+        }
+      },
+      {
+        "path": "checkpoints/v0.3.0/sorting_vera_evolve_best.pt",
+        "status": "failed_strict_load",
+        "error": "Missing key(s) in state_dict for VERAModel: halting_controller.halting_head.proj.weight, halting_controller.halting_head.proj.bias"
+      },
+      {
+        "path": "checkpoints/v0.2.0/balanced_parens_VERAModel_best.pt",
+        "status": "failed_strict_load",
+        "error": "Missing key(s) in state_dict for VERAModel: halting_controller.halting_head.proj.weight, halting_controller.halting_head.proj.bias"
+      }
+    ],
+    "deterministic_cpu_small_smoke_check": {
+      "task": "parity_cumulative",
+      "epochs": 2,
+      "seed": 42,
+      "run1": {
+        "test_accuracy": 0.5528571428571428,
+        "test_loss": 0.6876605749130249,
+        "mean_steps": 5.0,
+        "active_params": 25746,
+        "evolution_events": 2
+      },
+      "run2_identical": true
+    }
+  },
+  "verified_components": [
+    {"id": 1, "name": "RecursiveCore", "module": "src/vera/models/core.py", "symbol": "RecursiveCore"},
+    {"id": 2, "name": "ComputationalGraph", "module": "src/vera/models/graph.py", "symbol": "ComputationalGraph"},
+    {"id": 3, "name": "NodeModule", "module": "src/vera/models/graph.py", "symbol": "NodeModule"},
+    {"id": 4, "name": "StructuralPlasticity", "module": "src/vera/evolution/plasticity.py", "symbol": "StructuralPlasticity"},
+    {"id": 5, "name": "SelfEvolutionController", "module": "src/vera/evolution/controller.py", "symbol": "SelfEvolutionController"},
+    {"id": 6, "name": "ArchitectureScorer", "module": "src/vera/evolution/controller.py", "symbol": "ArchitectureScorer"},
+    {"id": 7, "name": "OptimizerStatePreserver", "module": "src/vera/evolution/controller.py", "symbol": "OptimizerStatePreserver"},
+    {"id": 8, "name": "AdaptiveComputationController", "module": "src/vera/computation/halting.py", "symbol": "AdaptiveComputationController"},
+    {"id": 9, "name": "PonderNet halting", "module": "src/vera/computation/halting.py", "symbol": "PonderHaltingHead"},
+    {"id": 10, "name": "Convergence-based halting", "module": "src/vera/computation/halting.py", "symbol": "ConvergenceMonitor"},
+    {"id": 11, "name": "Hybrid halting", "module": "src/vera/computation/halting.py", "symbol": "HaltingMode.HYBRID"}
+  ],
+  "v1_baseline_snapshot": {
+    "profile_used": "configs/cpu_small.yaml",
+    "benchmark_tasks": ["parity_cumulative", "sorting", "balanced_parens", "grid_symbolic"],
+    "benchmark_runs_count": 72,
+    "ablation_tasks": ["parity_cumulative", "balanced_parens", "grid_symbolic"],
+    "ablation_runs_count": 54,
+    "ood_sweep_tasks": ["parity_cumulative", "ood_length_gen"],
+    "ood_sweep_lengths": [8, 12, 16, 20, 28, 36, 48],
+    "benchmark_vera_full_vs_small_gru": {
+      "parity_cumulative": {"vera_full_acc": 0.7564509197772148, "small_gru_acc": 0.9104552818339228},
+      "sorting": {"vera_full_acc": 0.2943647538364444, "small_gru_acc": 0.4969000908023007},
+      "balanced_parens": {"vera_full_acc": 0.7333333333333333, "small_gru_acc": 0.8233333333333334},
+      "grid_symbolic": {"vera_full_acc": 0.8092948717948718, "small_gru_acc": 0.8165865384615385}
+    },
+    "v0_1_0_unsolved_tasks": {
+      "modular_arithmetic": {"StaticRecursiveModel": 0.084, "MLPBaseline": 0.066, "UnrolledResNet": 0.086},
+      "sequence_copy_reverse": {"StaticRecursiveModel": 0.3555, "MLPBaseline": 0.3169, "UnrolledResNet": 0.368}
+    }
+  },
+  "identified_discrepancies_and_risks": [
+    "benchmarks.py _execute_single_run captures stale graph_obj reference before trainer.fit(), logging final_nodes=4/final_edges=12 even after SelfEvolutionController._restore_snapshot replaces model.core.graph (e.g., balanced_parens pruned 4->3 nodes, sorting/parity/grid grew 4->5).",
+    "v0.2.0 and v0.3.0 VERAModel checkpoints fail load_checkpoint/inspect-ckpt under v1.0.0 because halting_controller.halting_head weights were added in v0.4.0 without bumping CHECKPOINT_SCHEMA_VERSION='1.0' or handling missing keys.",
+    "checkpoint.py _instantiate_model_from_payload omits SmallGRUBaseline and SmallTransformerBaseline.",
+    "configs/experiments.yaml specifies cpu_medium.yaml and modular_arithmetic.include_tabular_two_arg=true, neither of which was executed in v0.1.0-v1.0.0; TaskMode.TABULAR is unused by all 7 tasks.",
+    "run_v1_final_suite.py overrides epochs (8/10 vs 20), batch_size (64 vs 32), lr (0.003 vs 0.002), sample counts (1000/300 or 800/250 vs 2000/500), trial_steps (8-12 vs 25), and OOD T_max (up to 18 vs ood_t_max=16).",
+    "v1.0.0 benchmark omitted modular_arithmetic, sequence_copy_reverse, and ood_length_gen.",
+    "Only 4 data splits exist (train/val/test/ood_test); SelfEvolutionController optimizes/probes on the same val_loader used for best.pt selection (selection leakage risk for V2).",
+    "ood_test in tasks.py skips _belongs_to_split hash partitioning and relies solely on disjoint length/grid ranges.",
+    "PonderHaltingHead conditions on [h_bar_t ; (step_idx+1)/t_max] rather than [h_bar_t ; r_t] specified in docs/mathematical_model.md; e_step(t) prevents ConvergenceMonitor fixed-point triggering on sequential tasks (mean_steps=6.00 on parity/sorting/parens).",
+    "SelfEvolutionController._run_trial_steps calls loss_adapter.compute_loss without compute_ponder_task_loss during HYBRID/PONDER training.",
+    "MLPBaseline (~43k) and UnrolledResNet (~107k on cpu_small, ~550k on cpu_medium) violate experiments.yaml param_match_tolerance=0.10 and cpu_small/cpu_medium max_params caps.",
+    "Editable pip install points to main repo src/vera rather than worktree src/vera unless PYTHONPATH=src or editable reinstall is run per worktree."
+  ]
+}
