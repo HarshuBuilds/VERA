@@ -338,7 +338,7 @@ class RecursiveCore(nn.Module):
             self.step_gate_proj: nn.Linear | None = nn.Linear(2 * hidden_dim, hidden_dim)
             self.step_proj: nn.Linear | None = nn.Linear(hidden_dim, hidden_dim, bias=False)
             with torch.no_grad():
-                self.step_gate_proj.bias.fill_(-2.0)
+                self.step_gate_proj.bias.zero_()
                 nn.init.normal_(self.step_proj.weight, std=0.1 / math.sqrt(max(1, hidden_dim)))
         else:
             self.step_gate_proj = None
