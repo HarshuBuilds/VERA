@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Literal, Sequence
+import hashlib
+import json
+from typing import Any, Literal, Mapping, Sequence
 
 import torch
 from torch import Tensor
@@ -107,6 +109,70 @@ class TaskBatch:
         )
 
 
+def _canonicalize_value(val: Any) -> Any:
+    """Recursively convert tensors and tuples into JSON-serializable Python primitives."""
+    if isinstance(val, Tensor):
+        return val.detach().cpu().tolist()
+    if isinstance(val, tuple):
+        return [_canonicalize_value(v) for v in val]
+    if isinstance(val, list):
+        return [_canonicalize_value(v) for v in val]
+    return val
+
+
+def compute_dataset_sha256(samples: Sequence[Mapping[str, Any]]) -> str:
+    """Compute a deterministic SHA-256 digest over canonical `(inputs, targets, target_mask)` tuples."""
+    hasher = hashlib.sha256()
+    for sample in samples:
+        triple = (
+            _canonicalize_value(sample["inputs"]),
+            _canonicalize_value(sample["targets"]),
+            _canonicalize_value(sample["target_mask"]),
+        )
+        encoded = json.dumps(triple, separators=(",", ":"), sort_keys=True)
+        hasher.update(encoded.encode("utf-8"))
+        hasher.update(b"\n")
+    return hasher.hexdigest()
+
+
+@dataclass(frozen=True)
+class DatasetManifest:
+    """Deterministic provenance and integrity manifest for a generated dataset split."""
+
+    task_name: str
+    generator_version: str
+    seed: int
+    split: str
+    num_samples: int
+    length_or_grid_spec: Any
+    dataset_sha256: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize this manifest into a plain JSON-safe dictionary."""
+        return {
+            "task_name": self.task_name,
+            "generator_version": self.generator_version,
+            "seed": int(self.seed),
+            "split": self.split,
+            "num_samples": int(self.num_samples),
+            "length_or_grid_spec": _canonicalize_value(self.length_or_grid_spec),
+            "dataset_sha256": self.dataset_sha256,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> DatasetManifest:
+        """Reconstruct a DatasetManifest from a serialized mapping."""
+        return cls(
+            task_name=str(data["task_name"]),
+            generator_version=str(data["generator_version"]),
+            seed=int(data["seed"]),
+            split=str(data["split"]),
+            num_samples=int(data["num_samples"]),
+            length_or_grid_spec=data.get("length_or_grid_spec"),
+            dataset_sha256=str(data["dataset_sha256"]),
+        )
+
+
 class SyntheticTaskDataset(Dataset[dict[str, Any]]):
     """In-memory deterministic synthetic dataset holding pre-generated task samples."""
 
@@ -116,11 +182,13 @@ class SyntheticTaskDataset(Dataset[dict[str, Any]]):
         samples: Sequence[dict[str, Any]],
         split: str = "train",
         seed: int = 42,
+        manifest: DatasetManifest | None = None,
     ) -> None:
         self.spec = spec
         self.samples = list(samples)
         self.split = split
         self.seed = seed
+        self.manifest = manifest
 
     def __len__(self) -> int:
         return len(self.samples)
