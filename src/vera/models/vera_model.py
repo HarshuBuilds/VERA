@@ -50,6 +50,9 @@ class VERAModel(nn.Module):
         patience: int = 2,
         ponder_cdf_threshold: float = 0.90,
         confidence_threshold: float = 0.85,
+        decouple_step_embed: bool = True,
+        confidence_margin_threshold: float = 0.70,
+        entropy_threshold: float = 0.35,
     ) -> None:
         super().__init__()
         self.hidden_dim = int(hidden_dim)
@@ -75,6 +78,7 @@ class VERAModel(nn.Module):
             graph_module=graph_module,
             damping=damping,
             max_step_embed=max_step_embed,
+            decouple_step_embed=decouple_step_embed,
         )
         self.decoder = Decoder(
             hidden_dim=self.hidden_dim,
@@ -90,6 +94,8 @@ class VERAModel(nn.Module):
             patience=patience,
             ponder_cdf_threshold=ponder_cdf_threshold,
             confidence_threshold=confidence_threshold,
+            confidence_margin_threshold=confidence_margin_threshold,
+            entropy_threshold=entropy_threshold,
             default_mode=halting_mode,
         )
 
@@ -162,6 +168,17 @@ class VERAModel(nn.Module):
             patience=int(_get_field(comp_cfg, "patience", 2)),
             ponder_cdf_threshold=float(_get_field(comp_cfg, "ponder_cdf_threshold", 0.90)),
             confidence_threshold=float(_get_field(comp_cfg, "confidence_threshold", 0.85)),
+            decouple_step_embed=bool(
+                _get_field(
+                    comp_cfg,
+                    "decouple_step_embed",
+                    _get_field(model_cfg, "decouple_step_embed", True),
+                )
+            ),
+            confidence_margin_threshold=float(
+                _get_field(comp_cfg, "confidence_margin_threshold", 0.70)
+            ),
+            entropy_threshold=float(_get_field(comp_cfg, "entropy_threshold", 0.35)),
         )
 
     def serialize_topology(self) -> dict[str, Any]:
@@ -179,7 +196,8 @@ class VERAModel(nn.Module):
     def estimate_step_flops(self, batch_tokens: int) -> int:
         """Estimate analytical FLOPs for one recursive step of the active topology."""
         d = self.hidden_dim
-        core_overhead = batch_tokens * (2 * (2 * d * d) + 6 * d)
+        step_cond_flops = 6 * d * d if getattr(self.core, "decouple_step_embed", False) else 0
+        core_overhead = batch_tokens * (2 * (2 * d * d) + 6 * d + step_cond_flops)
         return int(core_overhead + self.graph.estimate_flops(batch_tokens))
 
     def forward(
@@ -190,6 +208,9 @@ class VERAModel(nn.Module):
         record_hooks: bool = False,
         ablate_node_id: str | None = None,
         halting_mode: HaltingMode | str | None = None,
+        difficulty_scale: float | None = None,
+        length_scale_base: int | None = None,
+        max_budget: int | None = None,
         **_: Any,
     ) -> AdaptiveOutput:
         """Run recursive DAG refinement under adaptive or fixed computation control."""
@@ -212,4 +233,7 @@ class VERAModel(nn.Module):
             decode_all_steps=decode_all_steps,
             record_hooks=record_hooks,
             ablate_node_id=ablate_node_id,
+            difficulty_scale=difficulty_scale,
+            length_scale_base=length_scale_base,
+            max_budget=max_budget,
         )
