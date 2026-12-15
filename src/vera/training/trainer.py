@@ -180,6 +180,8 @@ class Trainer:
         self.best_val_metric = 0.0
         self.metrics = TrainMetrics()
         self.evolution_history: list[dict[str, Any]] = []
+        self.curriculum_state: dict[str, Any] | None = None
+        self.dataset_manifests: dict[str, Any] | None = None
 
         run_name = (
             self.train_config.run_name
@@ -308,6 +310,8 @@ class Trainer:
             best_val_metric=self.best_val_metric,
             metrics_history=self.metrics.to_dict(),
             evolution_history=self.evolution_history,
+            curriculum_state=self.curriculum_state,
+            dataset_manifests=self.dataset_manifests,
         )
 
     def resume(self, path: str | Path, restore_rng: bool = True) -> dict[str, Any]:
@@ -325,6 +329,8 @@ class Trainer:
         self.best_val_metric = float(loaded["best_val_metric"])
         self.evolution_history = list(loaded.get("evolution_history", []))
         self.metrics = TrainMetrics.from_dict(loaded.get("metrics_history", {}))
+        self.curriculum_state = loaded.get("curriculum_state")
+        self.dataset_manifests = loaded.get("dataset_manifests")
         return loaded
 
     def _write_metrics_json(self) -> Path | None:
@@ -350,6 +356,7 @@ class Trainer:
         val_loader: DataLoader[Any] | None = None,
         epochs: int | None = None,
         resume_from: str | Path | None = None,
+        evo_val_loader: DataLoader[Any] | None = None,
     ) -> TrainMetrics:
         """Train from `current_epoch + 1` through `target_epochs` and return `TrainMetrics`."""
         if resume_from is not None:
@@ -404,14 +411,28 @@ class Trainer:
                 else train_stats.get("mean_steps", 1.0)
             )
 
-            if self.evolution_controller is not None and val_loader is not None:
+            active_evo_loader = evo_val_loader if evo_val_loader is not None else val_loader
+            if self.evolution_controller is not None and active_evo_loader is not None:
+                if evo_val_loader is not None and evo_val_loader is not val_loader:
+                    evo_eval_report = self.evaluator.evaluate(
+                        model=self.model,
+                        dataloader=evo_val_loader,
+                        task_spec=self.task_spec,
+                        split="evo_val",
+                        device=self.device,
+                        halting_mode=self.train_config.eval_halting_mode,
+                    )
+                    evo_trigger_loss = float(evo_eval_report.loss)
+                else:
+                    evo_trigger_loss = val_loss
+
                 decision = self.evolution_controller.maybe_evolve(
                     epoch=epoch_idx,
-                    val_loss=val_loss,
+                    val_loss=evo_trigger_loss,
                     model=self.model,
                     optimizer=self.optimizer,
                     train_loader=train_loader,
-                    val_loader=val_loader,
+                    val_loader=active_evo_loader,
                     loss_adapter=self.loss_adapter,
                     tracker=self.contribution_tracker,
                     device=self.device,
@@ -427,7 +448,7 @@ class Trainer:
                         ctrl_log = Path(self.evolution_controller.log_path)
                         if ctrl_log.is_file():
                             self.metrics.evolution_log_path = str(ctrl_log)
-                    if getattr(decision, "accepted", False):
+                    if getattr(decision, "accepted", False) and val_loader is not None:
                         val_report = self.evaluator.evaluate(
                             model=self.model,
                             dataloader=val_loader,
