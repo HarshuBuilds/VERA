@@ -12,6 +12,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from vera.models.causal import CausalNode
 from vera.models.core import RMSNorm
 
 INPUT_NODE = "__in__"
@@ -26,6 +27,20 @@ class NodeType(str, Enum):
     GLU_MLP = "glu_mlp"
     TOKEN_CONV_MIX = "token_conv_mix"
     GLOBAL_CTX_MIX = "global_ctx_mix"
+    CAUSAL_GATED = "causal_gated"
+    CAUSAL_GRU = "causal_gru"
+    CAUSAL_CONV_SCAN = "causal_conv_scan"
+    CAUSAL_BIDIR = "causal_bidir"
+
+
+CAUSAL_NODE_TYPES = frozenset(
+    {
+        NodeType.CAUSAL_GATED,
+        NodeType.CAUSAL_GRU,
+        NodeType.CAUSAL_CONV_SCAN,
+        NodeType.CAUSAL_BIDIR,
+    }
+)
 
 
 def _normalize_node_type(node_type: NodeType | str) -> NodeType:
@@ -162,8 +177,19 @@ class NodeModule(nn.Module):
             self.ctx_scale = nn.Linear(hidden_dim, hidden_dim)
             self.ctx_down = nn.Linear(hidden_dim, rank)
             self.ctx_up = nn.Linear(rank, hidden_dim)
+        elif self.node_type in CAUSAL_NODE_TYPES:
+            self.causal = CausalNode(
+                hidden_dim=hidden_dim,
+                rank=rank,
+                mechanism=self.node_type.value,
+            )
         else:
             raise ValueError(f"Unsupported NodeType: {self.node_type}")
+
+    @property
+    def is_causal(self) -> bool:
+        """Whether this node wraps a directional/causal recurrence primitive."""
+        return self.node_type in CAUSAL_NODE_TYPES
 
     def _output_linear(self) -> nn.Linear:
         if self.node_type == NodeType.LOW_RANK_FFN:
@@ -172,6 +198,8 @@ class NodeModule(nn.Module):
             return self.w_out
         if self.node_type == NodeType.TOKEN_CONV_MIX:
             return self.pw_out
+        if self.node_type in CAUSAL_NODE_TYPES:
+            return self.causal.w_out
         return self.ctx_up
 
     def _output_param_prefix(self) -> str:
@@ -181,6 +209,8 @@ class NodeModule(nn.Module):
             return "w_out"
         if self.node_type == NodeType.TOKEN_CONV_MIX:
             return "pw_out"
+        if self.node_type in CAUSAL_NODE_TYPES:
+            return "causal.w_out"
         return "ctx_up"
 
     def _input_linears(self) -> list[tuple[str, nn.Linear]]:
@@ -190,15 +220,32 @@ class NodeModule(nn.Module):
             return [("w_gate", self.w_gate), ("w_val", self.w_val)]
         if self.node_type == NodeType.TOKEN_CONV_MIX:
             return [("pw_in", self.pw_in)]
+        if self.node_type in {NodeType.CAUSAL_GATED, NodeType.CAUSAL_CONV_SCAN}:
+            return [("causal.w_val", self.causal.w_val), ("causal.w_gate", self.causal.w_gate)]
+        if self.node_type == NodeType.CAUSAL_GRU:
+            return [("causal.w_in", self.causal.w_in)]
+        if self.node_type == NodeType.CAUSAL_BIDIR:
+            return [
+                ("causal.w_val_fwd", self.causal.w_val_fwd),
+                ("causal.w_gate_fwd", self.causal.w_gate_fwd),
+                ("causal.w_val_bwd", self.causal.w_val_bwd),
+                ("causal.w_gate_bwd", self.causal.w_gate_bwd),
+            ]
         return [("ctx_down", self.ctx_down)]
 
-    def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
-        """Transform (B, L, d) -> (B, L, d) while respecting padding mask."""
+    def forward_with_state(
+        self,
+        x: torch.Tensor,
+        mask: torch.Tensor | None = None,
+        previous_state: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
+        """Transform (B, L, d) -> ((B, L, d), optional carry state) while respecting padding mask."""
         mask_exp = mask.float().unsqueeze(-1) if mask is not None else None
         h = self.norm(x)
         if mask_exp is not None:
             h = h * mask_exp
 
+        h_final: torch.Tensor | None = None
         if self.node_type == NodeType.LOW_RANK_FFN:
             out = self.w2(F.silu(self.w1(h)))
         elif self.node_type == NodeType.GLU_MLP:
@@ -208,6 +255,8 @@ class NodeModule(nn.Module):
             if mask_exp is not None:
                 c = c * mask_exp
             out = self.pw_out(F.silu(self.pw_in(c)))
+        elif self.node_type in CAUSAL_NODE_TYPES:
+            out, h_final = self.causal(h, previous_state=previous_state, context=mask)
         else:  # NodeType.GLOBAL_CTX_MIX
             if mask_exp is not None:
                 denom = mask_exp.sum(dim=1, keepdim=True).clamp(min=1.0)
@@ -219,10 +268,23 @@ class NodeModule(nn.Module):
 
         if mask_exp is not None:
             out = out * mask_exp
+        return out, h_final
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        mask: torch.Tensor | None = None,
+        previous_state: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Transform (B, L, d) -> (B, L, d) while respecting padding mask."""
+        out, _ = self.forward_with_state(x, mask=mask, previous_state=previous_state)
         return out
 
     def zero_init_output(self) -> None:
         """Zero out final linear projection for exact function-preserving insertion."""
+        if self.is_causal:
+            self.causal.zero_init_output()
+            return
         out_lin = self._output_linear()
         with torch.no_grad():
             out_lin.weight.zero_()
@@ -237,6 +299,12 @@ class NodeModule(nn.Module):
         Returns `{local_param_name: (old_tensor, src_indices, slot_divisors)}` for
         exact optimizer-state adaptation (`exp_avg / c`, `exp_avg_sq / c^2`).
         """
+        if self.is_causal:
+            causal_remap = self.causal.widen_rank(
+                delta_r=delta_r, max_rank=max_rank, noise_std=noise_std
+            )
+            self.rank = self.causal.rank
+            return {f"causal.{k}": v for k, v in causal_remap.items()}
         new_rank = min(self.rank + max(0, int(delta_r)), int(max_rank))
         if new_rank <= self.rank:
             return {}
@@ -307,6 +375,8 @@ class NodeModule(nn.Module):
         r = self.rank
         # RMSNorm cost ~ 3 * d per token.
         norm_flops = 3 * d
+        if self.is_causal:
+            return int(batch_tokens * norm_flops + self.causal.estimate_flops(batch_tokens))
         if self.node_type == NodeType.LOW_RANK_FFN:
             per_tok = norm_flops + 2 * (d * r + r * d)
         elif self.node_type == NodeType.GLU_MLP:
@@ -431,12 +501,17 @@ class ComputationalGraph(nn.Module):
         self.last_node_outputs.clear()
         self.last_node_inputs.clear()
 
+    def has_causal_nodes(self) -> bool:
+        """Return True if any active node in the graph is a CausalNode."""
+        return any(getattr(node, "is_causal", False) for node in self.nodes.values())
+
     def forward(
         self,
         s_t: torch.Tensor,
         mask: torch.Tensor | None = None,
         record_hooks: bool = False,
         ablate_node_id: str | None = None,
+        carry_states: dict[str, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         """Execute DAG in topological order: (B, L, d) -> (B, L, d)."""
         outputs: dict[str, torch.Tensor] = {INPUT_NODE: s_t}
@@ -470,6 +545,13 @@ class ComputationalGraph(nn.Module):
 
             if ablate_node_id is not None and nid == ablate_node_id:
                 node_out = torch.zeros_like(s_t)
+            elif carry_states is not None:
+                node = self.nodes[nid]
+                node_out, h_final = node.forward_with_state(  # type: ignore[operator]
+                    agg, mask, previous_state=carry_states.get(nid)
+                )
+                if h_final is not None:
+                    carry_states[nid] = h_final
             else:
                 node_out = self.nodes[nid](agg, mask)
 
