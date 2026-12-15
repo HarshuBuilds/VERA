@@ -7,6 +7,7 @@ from vera.evolution.controller import (
     ScoreBreakdown,
     SelfEvolutionController,
 )
+from vera.evolution.learned_controller import LearnedEvolutionController, TelemetryState
 from vera.evolution.metrics import ContributionTracker, EdgeMetrics, NodeMetrics
 from vera.evolution.plasticity import MutationRecord, StructuralPlasticity
 
@@ -15,10 +16,12 @@ __all__ = [
     "ContributionTracker",
     "EdgeMetrics",
     "EvolutionDecision",
+    "LearnedEvolutionController",
     "MutationRecord",
     "NodeMetrics",
     "OptimizerStatePreserver",
     "ScoreBreakdown",
     "SelfEvolutionController",
     "StructuralPlasticity",
+    "TelemetryState",
 ]
