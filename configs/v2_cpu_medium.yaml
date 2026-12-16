@@ -51,13 +51,18 @@ computation:
   t_min: 2
   t_max: 8
   ood_t_max: 32
-  eps_state: 0.015
-  eps_out: 0.008
-  patience: 2
+  eps_state: 0.14
+  eps_out: 0.01
+  patience: 1
   ponder_prior_lambda: 0.25
-  ponder_beta: 0.01
-  ponder_cdf_threshold: 0.90
+  ponder_beta: 0.005
+  ponder_cdf_threshold: 0.65
   confidence_threshold: 0.85
+  decouple_step_embed: true
+  confidence_margin_threshold: 0.50
+  entropy_threshold: 0.45
+  multistep_supervision: true
+  multistep_weight: 0.25
 
 evolution:
   enabled: true
