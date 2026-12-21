@@ -249,3 +249,65 @@ def test_trainer_fit_smoke_with_curriculum_scheduler(tmp_path: Path) -> None:
     assert metrics.curriculum_history[1]["stage"] == 1
     assert trainer.curriculum_state is not None
     assert trainer.curriculum_state["current_stage_idx"] == 2
+
+
+def test_build_stage_indices_sample_budget_matching() -> None:
+    dataset = build_task_dataset(
+        "parity_cumulative",
+        split="train",
+        num_samples=240,
+        seed=42,
+        v2_mode=True,
+    )
+    for stage in (0, 1, 2):
+        matched_a = build_stage_indices(
+            "parity_cumulative",
+            dataset,
+            current_stage=stage,
+            replay_ratio=0.20,
+            seed=42 + stage,
+            match_full_size=True,
+        )
+        matched_b = build_stage_indices(
+            "parity_cumulative",
+            dataset,
+            current_stage=stage,
+            replay_ratio=0.20,
+            seed=42 + stage,
+            match_full_size=True,
+        )
+        assert matched_a == matched_b
+        assert len(matched_a) == len(dataset)
+        tags = [tag_sample_difficulty("parity_cumulative", dataset[i]) for i in matched_a]
+        assert stage in tags
+        if stage > 0:
+            earlier_count = sum(1 for t in tags if t < stage)
+            assert earlier_count == int(round(len(dataset) * 0.20))
+
+    # Legacy subset mode remains available when match_full_size=False.
+    subset_s0 = build_stage_indices(
+        "parity_cumulative",
+        dataset,
+        current_stage=0,
+        replay_ratio=0.20,
+        seed=42,
+        match_full_size=False,
+    )
+    assert 0 < len(subset_s0) < len(dataset)
+
+    # Explicit target_size overrides dataset length deterministically.
+    explicit = build_stage_indices(
+        "parity_cumulative",
+        dataset,
+        current_stage=1,
+        replay_ratio=0.25,
+        seed=7,
+        target_size=100,
+    )
+    assert len(explicit) == 100
+    explicit_tags = [tag_sample_difficulty("parity_cumulative", dataset[i]) for i in explicit]
+    assert sum(1 for t in explicit_tags if t < 1) == 25
+    assert sum(1 for t in explicit_tags if t == 1) == 75
+    assert build_stage_indices("parity_cumulative", dataset, current_stage=0, target_size=0) == []
+    with pytest.raises(ValueError, match="target_size"):
+        build_stage_indices("parity_cumulative", dataset, current_stage=0, target_size=-1)
