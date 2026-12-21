@@ -139,10 +139,10 @@ def _make_mini_v2_config(hidden_dim: int = 24, default_rank: int = 12, max_rank:
 def _build_fresh_stack(cfg, spec, seed: int, tmp_dir: Path, run_name: str):
     model = VERAModel.from_task_spec(spec, cfg, halting_mode="hybrid")
     assert isinstance(model.halting_controller, AdaptiveComputationController)
-    assert model.halting_controller.mode == HaltingMode.HYBRID
+    assert model.halting_controller.default_mode == HaltingMode.HYBRID
 
     evo_ctrl = SelfEvolutionController(cfg)
-    assert evo_ctrl.controller_type == "rule_based_v2"
+    assert evo_ctrl.learned_controller is None  # rule_based_v2 controller
     tracker = ContributionTracker(ema_decay=0.90, utility_weights=cfg.evolution.utility_weights)
     scheduler = CurriculumScheduler(
         task_name=spec.name,
