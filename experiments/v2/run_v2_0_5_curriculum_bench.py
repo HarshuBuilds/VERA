@@ -523,18 +523,18 @@ def main() -> None:
     cfg = load_config(args.config)
     cfg = _apply_overrides(
         cfg,
-        {
-            "seed": args.seed,
-            "epochs": args.epochs,
-            "batch_size": args.batch_size,
-            "lr": args.lr,
-            "train_samples": args.train_samples,
-            "evo_val_samples": args.evo_val_samples,
-            "hparam_val_samples": args.hparam_val_samples,
-            "final_test_samples": args.final_test_samples,
-            "ood_test_samples": args.ood_test_samples,
+        seed=args.seed,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        sample_overrides={
+            "train": args.train_samples,
+            "evo_val": args.evo_val_samples,
+            "hparam_val": args.hparam_val_samples,
+            "final_test": args.final_test_samples,
+            "ood_test": args.ood_test_samples,
         },
     )
+    cfg.training.lr = float(args.lr)
     cfg.data.five_split = True
     cfg.data.v2_mode = True
     cfg.evolution.enabled = False
