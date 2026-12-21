@@ -5,6 +5,6 @@ with function-preserving structural plasticity, evaluated self-evolution,
 and adaptive computation halting.
 """
 
-__version__ = "2.0.4"
+__version__ = "2.0.5"
 
 __all__ = ["__version__"]
