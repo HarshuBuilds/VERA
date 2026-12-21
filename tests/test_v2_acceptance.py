@@ -232,7 +232,7 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
         epochs=2,
     )
     mid_ckpt_path = tmp_path / "mid_epoch2.pt"
-    trainer_b1.save_checkpoint(mid_ckpt_path)
+    trainer_b1.save(mid_ckpt_path)
     mid_topo = model_b1.graph.serialize_topology()
     mid_sched_state = sched_b1.state_dict()
     mid_opt_steps = {
