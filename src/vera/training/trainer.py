@@ -14,7 +14,7 @@ from torch.optim import AdamW
 from torch.optim.lr_scheduler import CosineAnnealingLR
 from torch.utils.data import DataLoader
 
-from vera.data.base import TaskSpec
+from vera.data.base import TaskSpec, collate_task_batch
 from vera.training.checkpoint import load_checkpoint, save_checkpoint
 from vera.training.losses import (
     TaskLossAdapter,
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from vera.evaluation.evaluator import EvalReport, Evaluator
     from vera.evolution.controller import SelfEvolutionController
     from vera.evolution.metrics import ContributionTracker
+    from vera.training.curriculum import CurriculumScheduler
 
 
 @dataclass
@@ -102,6 +103,7 @@ class TrainMetrics:
     node_count: list[int] = field(default_factory=list)
     active_params: list[int] = field(default_factory=list)
     evolution_history: list[dict[str, Any]] = field(default_factory=list)
+    curriculum_history: list[dict[str, Any]] = field(default_factory=list)
     best_epoch: int = 0
     best_val_loss: float = float("inf")
     best_val_metric: float = 0.0
@@ -141,6 +143,7 @@ class Trainer:
         evaluator: Evaluator | None = None,
         evolution_controller: SelfEvolutionController | None = None,
         contribution_tracker: ContributionTracker | None = None,
+        curriculum_scheduler: CurriculumScheduler | None = None,
         track_every_n_batches: int = 4,
     ) -> None:
         if isinstance(config, TrainConfig):
@@ -174,6 +177,7 @@ class Trainer:
         self.evaluator = evaluator
         self.evolution_controller = evolution_controller
         self.contribution_tracker = contribution_tracker
+        self.curriculum_scheduler = curriculum_scheduler
         self.track_every_n_batches = max(1, int(track_every_n_batches))
 
         self._custom_optimizer = optimizer is not None
@@ -394,10 +398,28 @@ class Trainer:
         epochs: int | None = None,
         resume_from: str | Path | None = None,
         evo_val_loader: DataLoader[Any] | None = None,
+        curriculum_scheduler: CurriculumScheduler | None = None,
     ) -> TrainMetrics:
         """Train from `current_epoch + 1` through `target_epochs` and return `TrainMetrics`."""
         if resume_from is not None:
             self.resume(resume_from)
+
+        active_curriculum = (
+            curriculum_scheduler
+            if curriculum_scheduler is not None
+            else self.curriculum_scheduler
+        )
+        if (
+            active_curriculum is not None
+            and resume_from is not None
+            and self.curriculum_state is not None
+        ):
+            active_curriculum.load_state_dict(self.curriculum_state)
+        elif active_curriculum is not None:
+            self.curriculum_state = active_curriculum.state_dict()
+
+        base_batch_size = int(getattr(train_loader, "batch_size", None) or 32)
+        base_collate_fn = getattr(train_loader, "collate_fn", None) or collate_task_batch
 
         target_epochs = int(epochs) if epochs is not None else int(self.train_config.epochs)
         if not self._custom_scheduler and self.current_epoch == 0 and epochs is not None:
@@ -414,7 +436,17 @@ class Trainer:
 
         for epoch_idx in range(self.current_epoch + 1, target_epochs + 1):
             epoch_start = time.perf_counter()
-            train_stats = self.train_epoch(train_loader)
+            if active_curriculum is not None:
+                epoch_train_loader = active_curriculum.build_stage_dataloader(
+                    train_loader.dataset,
+                    batch_size=base_batch_size,
+                    epoch=epoch_idx,
+                    collate_fn=base_collate_fn,
+                )
+            else:
+                epoch_train_loader = train_loader
+
+            train_stats = self.train_epoch(epoch_train_loader)
             current_lr = float(self.optimizer.param_groups[0]["lr"])
 
             if self.scheduler is not None:
@@ -448,6 +480,7 @@ class Trainer:
                 else train_stats.get("mean_steps", 1.0)
             )
 
+            evo_eval_report: EvalReport | None = None
             active_evo_loader = evo_val_loader if evo_val_loader is not None else val_loader
             if self.evolution_controller is not None and active_evo_loader is not None:
                 if evo_val_loader is not None and evo_val_loader is not val_loader:
@@ -468,7 +501,7 @@ class Trainer:
                     val_loss=evo_trigger_loss,
                     model=self.model,
                     optimizer=self.optimizer,
-                    train_loader=train_loader,
+                    train_loader=epoch_train_loader,
                     val_loader=active_evo_loader,
                     loss_adapter=self.loss_adapter,
                     tracker=self.contribution_tracker,
@@ -498,6 +531,39 @@ class Trainer:
                         val_metric = val_report.primary_metric
                         val_exact = val_report.exact_match
                         mean_steps = val_report.mean_steps
+
+            if active_curriculum is not None:
+                if evo_val_loader is not None and evo_val_loader is not val_loader:
+                    if evo_eval_report is None:
+                        evo_eval_report = self.evaluator.evaluate(
+                            model=self.model,
+                            dataloader=evo_val_loader,
+                            task_spec=self.task_spec,
+                            split="evo_val",
+                            device=self.device,
+                            halting_mode=self.train_config.eval_halting_mode,
+                        )
+                    curr_metric = float(evo_eval_report.primary_metric)
+                    curr_split_name = str(
+                        getattr(getattr(evo_val_loader, "dataset", None), "split", None)
+                        or "evo_val"
+                    )
+                elif val_report is not None:
+                    curr_metric = float(val_report.primary_metric)
+                    curr_split_name = str(
+                        getattr(getattr(val_loader, "dataset", None), "split", None)
+                        or "hparam_val"
+                    )
+                else:
+                    curr_metric = float(train_stats["primary_metric"])
+                    curr_split_name = "train"
+                curr_event = active_curriculum.step(
+                    epoch=epoch_idx,
+                    dev_metric=curr_metric,
+                    split_name=curr_split_name,
+                )
+                self.metrics.curriculum_history.append(curr_event)
+                self.curriculum_state = active_curriculum.state_dict()
 
             epoch_time = time.perf_counter() - epoch_start
             rss_now = max(get_rss_mb(), val_report.peak_rss_mb if val_report else 0.0)
