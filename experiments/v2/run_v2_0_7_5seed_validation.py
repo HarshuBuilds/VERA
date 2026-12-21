@@ -238,8 +238,8 @@ def _make_cfg(
         cfg.evolution.trial_steps = 4
         cfg.evolution.ablation_probe_batches = 2
     else:
-        cfg.evolution.warmup_epochs = 2
-        cfg.evolution.interval_epochs = 2
+        cfg.evolution.warmup_epochs = 4
+        cfg.evolution.interval_epochs = 3
         cfg.evolution.plateau_patience = 2
         cfg.evolution.num_candidates = 2
         cfg.evolution.trial_steps = 12
