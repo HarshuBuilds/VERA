@@ -1,6 +1,6 @@
 # VERA V2 Adaptive Computation & Curriculum Findings
 
-> **Scope:** **Part 1 (V2.0.4 Adaptive Compute)** is complete below. **Part 2 (V2.0.5 Curriculum Learning & OOD $L \le 128$)** will be appended in `V2.0.5`.
+- **Scope:** **Part 1 (V2.0.4 Adaptive Compute)** and **Part 2 (V2.0.5 Difficulty-Aware Curriculum Learning & OOD $L \le 128$ Ablation)** are complete below.
 
 ---
 
@@ -108,3 +108,104 @@ In `V1` and `V2.0.1`–`V2.0.3`, `RecursiveCore` injected step embeddings direct
    - On `ood_test` (`T_ood = 32`), `hybrid` cut mean steps from `32.0` to `3.98` (**`87.55%` OOD compute savings**) while improving mean OOD accuracy from `0.3378` to `0.4074` (`+6.96 pt`, notably `balanced_parens` OOD `0.500 -> 0.705` and `sorting` OOD `0.142 -> 0.261`), showing that running uncalibrated extra OOD steps without stopping can over-drift states.
 3. **`confidence` vs `hybrid` Tradeoff:**
    - `confidence` was the most conservative (`5.0%–5.3%` mean savings, `0.00 / -0.01 pt` delta) because it requires both high probability margin/low entropy AND `r_t < eps_state`, which blocks early exit on low-confidence multi-class tasks (`sequence_copy_reverse`, `modular_arithmetic`). **`hybrid`** remains the recommended default for V2.
+
+---
+
+## Part 2: Difficulty-Aware Curriculum Learning & OOD `L=128` Ablation (`V2.0.5`)
+
+**Version:** `2.0.5` (`src/vera/__init__.py`)  
+**Experiment Runner:** [experiments/v2/run_v2_0_5_curriculum_bench.py](../../experiments/v2/run_v2_0_5_curriculum_bench.py)  
+**Machine-Readable Artifacts:** [results/v2/v2.0.5/curriculum_comparison.json](../../results/v2/v2.0.5/curriculum_comparison.json), [results/v2/v2.0.5/curriculum_comparison.csv](../../results/v2/v2.0.5/curriculum_comparison.csv)  
+**Curriculum Modules:** [src/vera/data/curriculum.py](../../src/vera/data/curriculum.py), [src/vera/training/curriculum.py](../../src/vera/training/curriculum.py)  
+**Verification Suite:** `tests/test_v2_curriculum.py` (Category 15)
+
+---
+
+### 1. Protocol & Zero-Leakage Design
+
+- **Config:** `configs/v2_cpu_small.yaml` (`config_sha256: 7f7566489941c3bd7f3807be27dd5ce626a86c7b297752c3106fa48cf5397c6b`), `five_split=True`, `v2_mode=True`, `seed=42`, `epochs=12`, `batch_size=64`, `lr=0.003`, `samples=(1000/200/200/200/200)`, `halting_mode=hybrid` (`t_min=2`, `t_max=6`, `ood_t_max=32`), `evolution.enabled=False`.
+- **Two Training Modes Compared Across Benchmarks A–F:**
+  1. `shuffled`: ordinary shuffled `train` DataLoader (`1,000` samples/epoch $\rightarrow$ **`12,000` total samples, `192` optimizer steps**).
+  2. `curriculum`: `CurriculumScheduler(task_name, replay_ratio=0.20, seed=42)` using `evo_val` strictly for stage advancement and `hparam_val` strictly for `best.pt` checkpoint selection (zero `final_test`/`ood_test` leakage enforced by `assert_allowed_curriculum_split`).
+- **Suite Runtime & Memory:** `635.49s` total wall time, peak RSS **`337.44 MB`**. Active parameters matched identically across both modes (`31,267–33,013`).
+
+> [!IMPORTANT]
+> **Critical Experimental Finding (Epoch-Matched vs Sample-Matched Budget):**
+> Because `CurriculumScheduler.build_stage_dataloader` subsets the 1,000-sample `train` pool to only the active difficulty stage plus `20%` anti-forgetting replay without oversampling/replacement, 12 *epochs* of `curriculum` presented only **`4,602–4,878` samples (`79–84` optimizer steps, `~39.7%` of `shuffled`'s sample budget, `~42.7%` of its wall time)**. Moreover, `evo_val` did not reach the `0.85–0.92` `mastery_threshold` on any task within `max_epochs_in_stage` (`4–6`), so every transition triggered via `max_epochs`, leaving Stage 2 (`full`) only `2–3` epochs (`ep 10–12`) before training ended.
+
+---
+
+### 2. Curriculum vs Shuffled Results Across Benchmarks A–F
+
+#### 2.1 Aggregate Means (Across Benchmarks A–F)
+
+| Training Mode | `hparam_val` Prim / EM | `final_test` Prim / EM | `ood_test` Prim / EM | Mean Samples Seen | Mean Train Wall (s) |
+|---|---:|---:|---:|---:|---:|
+| **`shuffled`** | **0.5500** / **0.2167** | **0.5292** / **0.1958** | **0.4158** / **0.1608** | 12,000.0 | 62.76 |
+| `curriculum` (`replay=0.20`) | 0.4166 / 0.1417 | 0.4142 / 0.1367 | 0.3626 / 0.1358 | 4,766.0 (`39.7%`) | 26.79 (`42.7%`) |
+| **Delta (`curr - shuf`)** | `-13.34 pt` / `-7.50 pt` | `-11.49 pt` / `-5.92 pt` | `-5.32 pt` / `-2.50 pt` | `-7,234` (`-60.3%`) | `-35.97s` (`-57.3%`) |
+
+#### 2.2 Per-Benchmark Comparison (`hparam_val`, `final_test`, `ood_test`, Halting & Transitions)
+
+| Benchmark (Metric) | Mode | Samples / Steps | Wall (s) | `hparam_val` Prim / EM | `final_test` Prim / EM | `final_test` Steps (`Sav%`) | `ood_test` Prim / EM | $\Delta$ `test` (pt) | $\Delta$ `ood` (pt) | Stage Transitions (`ep`, `reason`) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **A (`parity_cumulative`)** | `shuffled` | 12,000 / 192 | 53.4 | **0.7407** / 0.1650 | **0.7491** / **0.1900** | 5.25 (`12.5%`) | **0.5411** / 0.0000 | — | — | — |
+| `token_accuracy` (`31,267`p) | `curriculum` | 4,683 / 80 | 23.8 | 0.6003 / 0.0300 | 0.5601 / 0.0200 | 2.62 (`56.2%`) | 0.5211 / 0.0000 | `-18.89` | `-2.00` | `ep4 (0->1 max_ep)`, `ep9 (1->2 max_ep)` |
+| **B (`balanced_parens`)** | `shuffled` | 12,000 / 192 | 54.4 | **0.7650** / 0.7650 | **0.7100** / **0.7100** | 3.93 (`34.5%`) | **0.7150** / **0.7150** | — | — | — |
+| `accuracy` (`31,412`p) | `curriculum` | 4,602 / 79 | 27.0 | 0.5050 / 0.5050 | 0.5300 / 0.5300 | 2.00 (`66.7%`) | 0.5600 / 0.5600 | `-18.00` | `-15.50` | `ep4 (0->1 max_ep)`, `ep9 (1->2 max_ep)` |
+| **C (`sorting`)** | `shuffled` | 12,000 / 192 | 65.7 | **0.5867** / 0.0250 | **0.5943** / **0.0250** | 5.91 (`1.5%`) | **0.2789** / 0.0000 | — | — | — |
+| `token_accuracy` (`33,013`p) | `curriculum` | 4,878 / 83 | 25.2 | 0.3024 / 0.0000 | 0.3398 / 0.0050 | 5.61 (`6.5%`) | 0.1629 / 0.0000 | `-25.45` | `-11.59` | `ep4 (0->1 max_ep)`, `ep9 (1->2 max_ep)` |
+| **D (`sequence_copy_reverse`)** | `shuffled` | 12,000 / 192 | 73.8 | **0.2807** / 0.0000 | **0.2765** / 0.0000 | 4.76 (`20.6%`) | **0.1709** / 0.0000 | — | — | — |
+| `masked_token_accuracy` (`32,189`p) | `curriculum` | 4,828 / 83 | 33.2 | 0.1952 / 0.0000 | 0.1954 / 0.0000 | 3.91 (`34.8%`) | 0.1374 / 0.0000 | `-8.11` | `-3.35` | `ep4 (0->1 max_ep)`, `ep9 (1->2 max_ep)` |
+| **E (`modular_arithmetic`)** | `shuffled` | 12,000 / 192 | 48.1 | **0.1350** / 0.1350 | 0.0600 / 0.0600 | 2.00 (`66.7%`) | 0.0900 / 0.0900 | — | — | — |
+| `accuracy` (`32,527`p) | `curriculum` | 4,856 / 84 | 21.2 | 0.1050 / 0.1050 | **0.0750** / **0.0750** | 2.00 (`66.7%`) | **0.0950** / **0.0950** | **`+1.50`** | **`+0.50`** | `ep4 (0->1 max_ep)`, `ep10 (1->2 max_ep)` |
+| **F (`grid_symbolic`)** | `shuffled` | 12,000 / 192 | 81.1 | 0.7919 / 0.2100 | 0.7850 / 0.1900 | 4.00 (`33.3%`) | 0.6989 / 0.1600 | — | — | — |
+| `cell_accuracy` (`31,510`p) | `curriculum` | 4,749 / 81 | 30.3 | 0.7919 / 0.2100 | 0.7850 / 0.1900 | **3.10 (`48.3%`)** | **0.6990** / 0.1600 | `0.00` | **`+0.01`** | `ep4 (0->1 max_ep)`, `ep9 (1->2 max_ep)` |
+
+---
+
+### 3. OOD Length, Operator-Count & Grid-Size Sweeps (Up to `L=128`)
+
+All OOD sweep points were evaluated with `t_max_override=32` (`hybrid` halting); `grid_symbolic` `4x4` ID used `t_max=6`.
+
+| Benchmark | Point | Split / $T_{\max}$ | `shuffled` Prim / EM | `shuffled` Steps (`Sav%`) | `curriculum` Prim / EM | `curriculum` Steps (`Sav%`) |
+|---|---|---|---:|---:|---:|---:|
+| **A (`parity_cumulative`)** | `L=20` | `ood_test` / 32 | **0.6480** / 0.0000 | 5.01 (`84.4%`) | 0.5455 / 0.0000 | 2.28 (`92.9%`) |
+| | `L=28` | `ood_test` / 32 | **0.6034** / 0.0000 | 4.85 (`84.8%`) | 0.5395 / 0.0000 | 2.24 (`93.0%`) |
+| | `L=36` | `ood_test` / 32 | **0.5851** / 0.0000 | 4.70 (`85.3%`) | 0.5219 / 0.0000 | 2.14 (`93.3%`) |
+| | `L=48` | `ood_test` / 32 | **0.5600** / 0.0000 | 4.39 (`86.3%`) | 0.5166 / 0.0000 | 2.08 (`93.5%`) |
+| | `L=64` | `ood_test` / 32 | **0.5504** / 0.0000 | 4.20 (`86.9%`) | 0.5191 / 0.0000 | 2.04 (`93.6%`) |
+| | `L=96` | `ood_test` / 32 | **0.5327** / 0.0000 | 4.03 (`87.4%`) | 0.5111 / 0.0000 | 2.00 (`93.8%`) |
+| | `L=128` | `ood_test` / 32 | **0.5201** / 0.0000 | 4.00 (`87.5%`) | 0.5061 / 0.0000 | 2.00 (`93.8%`) |
+| **B (`balanced_parens`)** | `L=32` | `ood_test` / 32 | **0.7300** / **0.7300** | 3.99 (`87.5%`) | 0.4900 / 0.4900 | 2.00 (`93.8%`) |
+| | `L=48` | `ood_test` / 32 | **0.7100** / **0.7100** | 4.00 (`87.5%`) | 0.5250 / 0.5250 | 2.00 (`93.8%`) |
+| | `L=64` | `ood_test` / 32 | **0.7300** / **0.7300** | 4.00 (`87.5%`) | 0.5300 / 0.5300 | 2.00 (`93.8%`) |
+| | `L=96` | `ood_test` / 32 | **0.7350** / **0.7350** | 4.01 (`87.5%`) | 0.5150 / 0.5150 | 2.00 (`93.8%`) |
+| | `L=128` | `ood_test` / 32 | **0.7050** / **0.7050** | 4.05 (`87.4%`) | 0.5350 / 0.5350 | 2.00 (`93.8%`) |
+| **C (`sorting`)** | `L=24` | `ood_test` / 32 | **0.4221** / 0.0000 | 8.29 (`74.1%`) | 0.2619 / 0.0000 | 5.90 (`81.6%`) |
+| | `L=32` | `ood_test` / 32 | **0.3381** / 0.0000 | 9.35 (`70.8%`) | 0.2248 / 0.0000 | 5.99 (`81.3%`) |
+| | `L=48` | `ood_test` / 32 | **0.2617** / 0.0000 | 11.88 (`62.9%`) | 0.1594 / 0.0000 | 6.07 (`81.0%`) |
+| | `L=64` | `ood_test` / 32 | **0.1902** / 0.0000 | 14.49 (`54.7%`) | 0.1115 / 0.0000 | 6.14 (`80.8%`) |
+| **D (`sequence_copy_reverse`)** | `L=48` | `ood_test` / 32 | **0.2061** / 0.0000 | 4.47 (`86.0%`) | 0.1520 / 0.0000 | 3.98 (`87.5%`) |
+| | `L=64` | `ood_test` / 32 | **0.1906** / 0.0000 | 4.43 (`86.2%`) | 0.1395 / 0.0000 | 3.99 (`87.5%`) |
+| | `L=96` | `ood_test` / 32 | **0.1696** / 0.0000 | 4.43 (`86.1%`) | 0.1398 / 0.0000 | 4.00 (`87.5%`) |
+| | `L=128` | `ood_test` / 32 | **0.1552** / 0.0000 | 4.30 (`86.5%`) | 0.1365 / 0.0000 | 4.00 (`87.5%`) |
+| **E (`modular_arithmetic`)** | `3-op` | `ood_test` / 32 | 0.0900 / 0.0900 | 2.00 (`93.8%`) | **0.0950** / **0.0950** | 2.00 (`93.8%`) |
+| | `5-op` | `ood_test` / 32 | **0.0800** / **0.0800** | 2.00 (`93.8%`) | 0.0550 / 0.0550 | 2.00 (`93.8%`) |
+| | `6-op` | `ood_test` / 32 | **0.0900** / **0.0900** | 2.00 (`93.8%`) | 0.0750 / 0.0750 | 2.00 (`93.8%`) |
+| **F (`grid_symbolic`)** | `4x4` | `final_test` / 6 | 0.7762 / 0.1600 | 4.00 (`33.3%`) | 0.7762 / 0.1600 | **3.12 (`48.0%`)** |
+| | `6x6` | `ood_test` / 32 | 0.7194 / 0.1500 | 3.97 (`87.6%`) | **0.7204** / 0.1500 | **3.00 (`90.6%`)** |
+
+---
+
+### 4. Key Insights & Gaps Entering `V2.0.6`
+
+1. **Flat OOD Retention on `balanced_parens` (`shuffled`):**
+   - `VERAModel` (`hybrid` halting) maintained **`0.7300 -> 0.7050` (`-2.5 pt`)** exact match across a `4x` length expansion from `L=32` to `L=128` using only `~4.00` steps (`87.4%` compute savings vs `T_ood=32`).
+2. **Emergent Length-Adaptive Depth Scaling on `sorting` (`shuffled`):**
+   - Without any explicit length-to-steps supervision, `hybrid` halting scaled mean steps monotonically with sequence length on `sorting`: **`5.91` (ID) $\rightarrow$ `8.29` (`L=24`) $\rightarrow$ `9.35` (`L=32`) $\rightarrow$ `11.88` (`L=48`) $\rightarrow$ `14.49` (`L=64`)**.
+3. **Why Subset-Per-Epoch Curriculum Hurt (`-11.49 pt` Mean `final_test`):**
+   - Cutting per-epoch training volume to `~39.7%` starved optimization (`81.7` vs `192` steps) and delayed full-distribution exposure until epoch 9–10. Fixing `CurriculumScheduler` to **match total sample presentations / optimizer steps** (via weighted sampling with replacement or fixed samples-per-epoch budget) and softening stage-mastery thresholds (`evo_val`-relative improvement rather than fixed `0.85–0.92`) is the highest-leverage `V2.0.6` fix.
+4. **Remaining Algorithmic Capacity Gaps vs Mandatory V2 Targets:**
+   - `parity_cumulative` (`L=128`: `0.5201` token acc, `0.0000` EM), `sequence_copy_reverse` (`0.2765` ID, `0.1552` at `L=128`, `0.0000` EM), and `modular_arithmetic` (`0.0600–0.0950` across `3/5/6-op`, near `1/13 = 0.0769` chance) remain far below mandatory V2 generalization targets under the `v2_cpu_small` (`hidden_dim=48`, `12` epochs, `1000` train samples) budget.
+   - `grid_symbolic` (`0.7850` ID, `0.7204` on `6x6` OOD with `curriculum` at `3.00` steps / `90.6%` savings) demonstrates strong spatial generalization and compute efficiency even under the reduced budget.
