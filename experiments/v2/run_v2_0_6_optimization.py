@@ -525,11 +525,11 @@ def main() -> None:
         b_ep, b_train = 2, 128
         evo_warmup, evo_interval, evo_cands, evo_trial, evo_probe = 1, 1, 1, 4, 1
     else:
-        curr_ep, curr_train, eval_n = 12, 1000, 200
-        causal_ep, causal_train = 10, 800
-        cap_ep, cap_train = 18, 1200
-        b_ep, b_train = 12, 1000
-        evo_warmup, evo_interval, evo_cands, evo_trial, evo_probe = 3, 3, 2, 15, 3
+        curr_ep, curr_train, eval_n = 10, 800, 200
+        causal_ep, causal_train = 8, 600
+        cap_ep, cap_train = 12, 800
+        b_ep, b_train = 10, 800
+        evo_warmup, evo_interval, evo_cands, evo_trial, evo_probe = 3, 3, 2, 12, 2
 
     # =========================================================================
     # STAGE A: Controlled Diagnostic Iterations (strictly hparam_val)
