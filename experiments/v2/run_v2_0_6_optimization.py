@@ -292,8 +292,8 @@ def _train_model(
     if enable_evolution and supports_evo:
         evo_controller = SelfEvolutionController(run_cfg)
         tracker = ContributionTracker(
-            decay=0.90,
-            node_types=run_cfg.model.graph.allowed_node_types,
+            ema_decay=0.90,
+            utility_weights=run_cfg.evolution.utility_weights,
         )
 
     scheduler = (
@@ -322,7 +322,7 @@ def _train_model(
             config=run_cfg,
             train_config=train_cfg,
             evolution_controller=evo_controller,
-            tracker=tracker,
+            contribution_tracker=tracker,
             curriculum_scheduler=scheduler,
         )
         trainer.dataset_manifests = dataset_manifests
@@ -373,13 +373,11 @@ def _train_model(
     topology = model.graph.to_topology_dict() if hasattr(model, "graph") else None
     node_utils: dict[str, float] = {}
     if tracker is not None and hasattr(model, "graph"):
-        try:
-            node_utils = {
-                nid: float(tracker.compute_utility(nid))
-                for nid in model.graph.node_ids
-            }
-        except Exception:
-            node_utils = {}
+        node_utils = {
+            nid: float(tracker.node_metrics[nid].utility)
+            for nid in model.graph.nodes.keys()
+            if nid in tracker.node_metrics
+        }
 
     evo_history = [dict(ev) for ev in getattr(fit_metrics, "evolution_history", [])]
 
