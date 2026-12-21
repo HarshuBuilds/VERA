@@ -222,20 +222,23 @@ def _eval_report_dict(
     measure_latency: bool = False,
 ) -> dict[str, Any]:
     is_recursive = isinstance(model, (VERAModel, StaticRecursiveModel))
-    kwargs: dict[str, Any] = {
-        "measure_latency": measure_latency,
-    }
+    kwargs: dict[str, Any] = {}
     if is_recursive:
         if halting_mode is not None:
             kwargs["halting_mode"] = halting_mode
         if t_max_override is not None:
             kwargs["t_max_override"] = t_max_override
-    rep = evaluator.evaluate(model=model, dataloader=loader, task_spec=spec, **kwargs)
+    prev_measure = evaluator.measure_latency
+    evaluator.measure_latency = bool(measure_latency)
+    try:
+        rep = evaluator.evaluate(model=model, dataloader=loader, task_spec=spec, **kwargs)
+    finally:
+        evaluator.measure_latency = prev_measure
     return {
         "loss": float(rep.loss),
         "primary_metric": float(rep.primary_metric),
-        "exact_match": _extract_exact_match(rep.metrics, spec.name),
-        "avg_steps": float(rep.avg_steps),
+        "exact_match": float(rep.exact_match),
+        "avg_steps": float(rep.mean_steps),
         "steps_histogram": {int(k): int(v) for k, v in rep.steps_histogram.items()},
         "est_flops": float(rep.est_flops),
         "latency_ms_per_sample": float(rep.latency_ms_per_sample),
