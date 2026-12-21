@@ -144,6 +144,7 @@ def _build_fresh_stack(
     run_name: str,
     *,
     enable_evolution: bool = True,
+    fixed_t_max: int | None = None,
 ):
     model = VERAModel.from_task_spec(spec, cfg, halting_mode="hybrid")
     assert isinstance(model.halting_controller, AdaptiveComputationController)
@@ -162,6 +163,15 @@ def _build_fresh_stack(
         replay_ratio=0.20,
         seed=seed,
     )
+    optimizer = None
+    lr_scheduler = None
+    if fixed_t_max is not None:
+        optimizer = torch.optim.AdamW(
+            model.parameters(),
+            lr=cfg.training.lr,
+            weight_decay=cfg.training.weight_decay,
+        )
+        lr_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=fixed_t_max)
     train_cfg = TrainConfig.from_vera_config(
         cfg,
         epochs=cfg.training.epochs,
@@ -179,6 +189,8 @@ def _build_fresh_stack(
         task_spec=spec,
         config=cfg,
         train_config=train_cfg,
+        optimizer=optimizer,
+        scheduler=lr_scheduler,
         evolution_controller=evo_ctrl,
         contribution_tracker=tracker,
         curriculum_scheduler=scheduler,
@@ -258,7 +270,8 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     # 3. Bit-identical continued trajectory test (schema 2.0 checkpoint + optimizer + curriculum + RNG).
     set_seed(seed)
     model_a, trainer_a, sched_a = _build_fresh_stack(
-        copy.deepcopy(cfg), spec, seed, tmp_path / "run_a", "accept_continuous", enable_evolution=False
+        copy.deepcopy(cfg), spec, seed, tmp_path / "run_a", "accept_continuous",
+        enable_evolution=False, fixed_t_max=4,
     )
     trainer_a.dataset_manifests = manifests
     metrics_a = trainer_a.fit(
@@ -273,7 +286,8 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
 
     set_seed(seed)
     model_b1, trainer_b1, sched_b1 = _build_fresh_stack(
-        copy.deepcopy(cfg), spec, seed, tmp_path / "run_b", "accept_resumed", enable_evolution=False
+        copy.deepcopy(cfg), spec, seed, tmp_path / "run_b", "accept_resumed",
+        enable_evolution=False, fixed_t_max=4,
     )
     trainer_b1.dataset_manifests = manifests
     trainer_b1.fit(
@@ -286,7 +300,8 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     trainer_b1.save(mid_ckpt_path)
 
     model_b2, trainer_b2, sched_b2 = _build_fresh_stack(
-        copy.deepcopy(cfg), spec, seed + 999, tmp_path / "run_b2", "accept_resumed", enable_evolution=False
+        copy.deepcopy(cfg), spec, seed + 999, tmp_path / "run_b2", "accept_resumed",
+        enable_evolution=False, fixed_t_max=4,
     )
     metrics_b = trainer_b2.fit(
         train_loader=loaders["train"],
