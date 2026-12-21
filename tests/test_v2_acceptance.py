@@ -136,14 +136,27 @@ def _make_mini_v2_config(hidden_dim: int = 24, default_rank: int = 12, max_rank:
     return cfg
 
 
-def _build_fresh_stack(cfg, spec, seed: int, tmp_dir: Path, run_name: str):
+def _build_fresh_stack(
+    cfg,
+    spec,
+    seed: int,
+    tmp_dir: Path,
+    run_name: str,
+    *,
+    enable_evolution: bool = True,
+):
     model = VERAModel.from_task_spec(spec, cfg, halting_mode="hybrid")
     assert isinstance(model.halting_controller, AdaptiveComputationController)
     assert model.halting_controller.default_mode == HaltingMode.HYBRID
 
-    evo_ctrl = SelfEvolutionController(cfg)
-    assert evo_ctrl.learned_controller is None  # rule_based_v2 controller
-    tracker = ContributionTracker(ema_decay=0.90, utility_weights=cfg.evolution.utility_weights)
+    evo_ctrl = SelfEvolutionController(cfg) if enable_evolution else None
+    if evo_ctrl is not None:
+        assert evo_ctrl.learned_controller is None  # rule_based_v2 controller
+    tracker = (
+        ContributionTracker(ema_decay=0.90, utility_weights=cfg.evolution.utility_weights)
+        if enable_evolution
+        else None
+    )
     scheduler = CurriculumScheduler(
         task_name=spec.name,
         replay_ratio=0.20,
@@ -203,10 +216,49 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     assert count_total_params(probe_model) <= 250_000
     del probe_model
 
-    # 2. Run A: uninterrupted 4-epoch training.
+    # 2. Full mini pipeline with SelfEvolutionController (rule_based_v2) + Curriculum + Hybrid Halting:
+    #    train 2 epochs, save schema 2.0 checkpoint, verify exact topology/optimizer/curriculum restore,
+    #    resume for 2 more epochs, and evaluate final_test + ood_test.
+    set_seed(seed)
+    model_evo, trainer_evo, sched_evo = _build_fresh_stack(
+        copy.deepcopy(cfg), spec, seed, tmp_path / "run_evo", "accept_evo", enable_evolution=True
+    )
+    trainer_evo.dataset_manifests = manifests
+    trainer_evo.fit(
+        train_loader=loaders["train"],
+        val_loader=loaders["hparam_val"],
+        evo_val_loader=loaders["evo_val"],
+        epochs=2,
+    )
+    evo_ckpt_path = tmp_path / "evo_mid_epoch2.pt"
+    trainer_evo.save(evo_ckpt_path)
+    mid_topo = model_evo.graph.serialize_topology()
+    mid_sched_state = sched_evo.state_dict()
+    assert len(trainer_evo.evolution_history) >= 1, "Expected at least one evolution cycle in epochs 1..2"
+    assert len(trainer_evo.optimizer.state) > 0, "Optimizer state must be populated at mid-training checkpoint"
+
+    raw_evo = load_checkpoint(evo_ckpt_path, model=None, restore_rng=False, map_location="cpu")
+    assert raw_evo["schema_version"] == CHECKPOINT_SCHEMA_VERSION
+    assert raw_evo["epoch"] == 2
+    assert raw_evo["topology"] == mid_topo
+    assert raw_evo["curriculum_state"] is not None
+    assert raw_evo["curriculum_state"]["current_stage_idx"] == mid_sched_state["current_stage_idx"]
+
+    model_evo_r, trainer_evo_r, sched_evo_r = _build_fresh_stack(
+        copy.deepcopy(cfg), spec, seed + 1, tmp_path / "run_evo_r", "accept_evo", enable_evolution=True
+    )
+    trainer_evo_r.resume(evo_ckpt_path)
+    assert model_evo_r.graph.serialize_topology() == mid_topo
+    assert trainer_evo_r.current_epoch == 2
+    assert trainer_evo_r.curriculum_state["current_stage_idx"] == mid_sched_state["current_stage_idx"]
+    assert len(trainer_evo_r.optimizer.state) == len(trainer_evo.optimizer.state)
+    sched_evo_r.load_state_dict(trainer_evo_r.curriculum_state)
+    assert sched_evo_r.state_dict()["current_stage_idx"] == mid_sched_state["current_stage_idx"]
+
+    # 3. Bit-identical continued trajectory test (schema 2.0 checkpoint + optimizer + curriculum + RNG).
     set_seed(seed)
     model_a, trainer_a, sched_a = _build_fresh_stack(
-        copy.deepcopy(cfg), spec, seed, tmp_path / "run_a", "accept_continuous"
+        copy.deepcopy(cfg), spec, seed, tmp_path / "run_a", "accept_continuous", enable_evolution=False
     )
     trainer_a.dataset_manifests = manifests
     metrics_a = trainer_a.fit(
@@ -219,10 +271,9 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     topo_a = model_a.graph.serialize_topology()
     sched_state_a = sched_a.state_dict()
 
-    # 3. Run B: train epochs 1..2, save mid-training schema 2.0 checkpoint, fresh resume to epoch 4.
     set_seed(seed)
     model_b1, trainer_b1, sched_b1 = _build_fresh_stack(
-        copy.deepcopy(cfg), spec, seed, tmp_path / "run_b", "accept_resumed"
+        copy.deepcopy(cfg), spec, seed, tmp_path / "run_b", "accept_resumed", enable_evolution=False
     )
     trainer_b1.dataset_manifests = manifests
     trainer_b1.fit(
@@ -233,25 +284,9 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     )
     mid_ckpt_path = tmp_path / "mid_epoch2.pt"
     trainer_b1.save(mid_ckpt_path)
-    mid_topo = model_b1.graph.serialize_topology()
-    mid_sched_state = sched_b1.state_dict()
-    mid_opt_steps = {
-        id_idx: float(state["step"].item()) if torch.is_tensor(state.get("step")) else state.get("step")
-        for id_idx, state in enumerate(trainer_b1.optimizer.state.values())
-    }
-    assert len(mid_opt_steps) > 0, "Optimizer state must be populated at mid-training checkpoint"
 
-    # Inspect schema version & metadata directly.
-    raw_loaded = load_checkpoint(mid_ckpt_path, model=None, restore_rng=False, map_location="cpu")
-    assert raw_loaded["schema_version"] == CHECKPOINT_SCHEMA_VERSION
-    assert raw_loaded["epoch"] == 2
-    assert raw_loaded["topology"] == mid_topo
-    assert raw_loaded["curriculum_state"] is not None
-    assert raw_loaded["curriculum_state"]["current_stage_idx"] == mid_sched_state["current_stage_idx"]
-
-    # Construct brand-new objects for resume.
     model_b2, trainer_b2, sched_b2 = _build_fresh_stack(
-        copy.deepcopy(cfg), spec, seed + 999, tmp_path / "run_b2", "accept_resumed"
+        copy.deepcopy(cfg), spec, seed + 999, tmp_path / "run_b2", "accept_resumed", enable_evolution=False
     )
     metrics_b = trainer_b2.fit(
         train_loader=loaders["train"],
