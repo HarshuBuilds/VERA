@@ -301,17 +301,40 @@ def tag_sample_difficulty(task_name: str, sample: Mapping[str, Any]) -> int:
     )
 
 
+def _sample_cycled(
+    pool: Sequence[int],
+    count: int,
+    rng: random.Random,
+) -> list[int]:
+    """Deterministically fill `count` items by repeating shuffled passes over `pool`."""
+    if count <= 0 or not pool:
+        return []
+    result: list[int] = []
+    while len(result) < count:
+        chunk = list(pool)
+        rng.shuffle(chunk)
+        remaining = count - len(result)
+        result.extend(chunk[:remaining])
+    return result
+
+
 def build_stage_indices(
     task_name: str,
     dataset: Any,
     current_stage: int,
     replay_ratio: float = 0.20,
     seed: int = 42,
+    match_full_size: bool = True,
+    target_size: int | None = None,
 ) -> list[int]:
     """Select training indices for `current_stage` mixed with anti-forgetting replay.
 
+    When `match_full_size=True` (default) or `target_size` is provided, the active
+    stage+replay pool is deterministically oversampled/wrapped via shuffled passes so
+    each curriculum epoch matches the target sample budget (default `len(dataset)`).
+
     Raises `ValueError` if `dataset.split` is in `{'final_test', 'ood_test', 'test'}`.
-    Guarantees a non-empty list of indices whenever `len(dataset) > 0`.
+    Guarantees a non-empty list of indices whenever `len(dataset) > 0` and target > 0.
     """
     split = getattr(dataset, "split", None)
     assert_allowed_curriculum_split(split)
@@ -322,6 +345,17 @@ def build_stage_indices(
     num_items = len(dataset)
     if num_items == 0:
         return []
+
+    if target_size is not None:
+        desired_total: int | None = int(target_size)
+        if desired_total < 0:
+            raise ValueError(f"target_size must be >= 0; got {target_size}.")
+        if desired_total == 0:
+            return []
+    elif match_full_size:
+        desired_total = num_items
+    else:
+        desired_total = None
 
     stage_idx = max(0, min(2, int(current_stage)))
     current_indices: list[int] = []
@@ -338,21 +372,36 @@ def build_stage_indices(
     rng = random.Random(int(seed))
 
     if not current_indices:
-        if earlier_indices:
-            selected = list(earlier_indices)
-        else:
-            selected = list(range(num_items))
+        fallback_pool = list(earlier_indices) if earlier_indices else list(range(num_items))
+        if desired_total is None:
+            rng.shuffle(fallback_pool)
+            return fallback_pool
+        selected = _sample_cycled(fallback_pool, desired_total, rng)
         rng.shuffle(selected)
         return selected
 
-    selected = list(current_indices)
-    if stage_idx > 0 and float(replay_ratio) > 0.0 and earlier_indices:
-        target_replay = max(1, int(round(len(current_indices) * float(replay_ratio))))
-        if target_replay <= len(earlier_indices):
-            replay_indices = rng.sample(earlier_indices, target_replay)
-        else:
-            replay_indices = [rng.choice(earlier_indices) for _ in range(target_replay)]
-        selected.extend(replay_indices)
+    has_replay = stage_idx > 0 and float(replay_ratio) > 0.0 and bool(earlier_indices)
+
+    if desired_total is None:
+        selected = list(current_indices)
+        if has_replay:
+            target_replay = max(1, int(round(len(current_indices) * float(replay_ratio))))
+            if target_replay <= len(earlier_indices):
+                replay_indices = rng.sample(earlier_indices, target_replay)
+            else:
+                replay_indices = [rng.choice(earlier_indices) for _ in range(target_replay)]
+            selected.extend(replay_indices)
+        rng.shuffle(selected)
+        return selected
+
+    if has_replay and desired_total > 1:
+        target_replay = max(1, int(round(desired_total * float(replay_ratio))))
+        target_replay = min(target_replay, desired_total - 1)
+        target_current = desired_total - target_replay
+        selected = _sample_cycled(current_indices, target_current, rng)
+        selected.extend(_sample_cycled(earlier_indices, target_replay, rng))
+    else:
+        selected = _sample_cycled(current_indices, desired_total, rng)
 
     rng.shuffle(selected)
     return selected
