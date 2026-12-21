@@ -188,6 +188,7 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
         task_name=task_name,
         config=cfg,
         seed=seed,
+        ood=True,
         five_split=True,
         v2_mode=True,
     )
