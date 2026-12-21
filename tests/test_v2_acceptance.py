@@ -410,3 +410,36 @@ def test_release_gate_schema_validation_and_honesty_guards() -> None:
     if live_gate_path.exists():
         live_payload = json.loads(live_gate_path.read_text(encoding="utf-8"))
         validate_release_gate_schema(live_payload)
+
+
+def test_causal_gru_widen_optimizer_state_shape_guard() -> None:
+    """Regression check: widening causal_gru must not crash AdamW.step() on stale exp_avg shape."""
+    from vera.evolution.controller import OptimizerStatePreserver
+    from vera.evolution.plasticity import StructuralPlasticity
+
+    set_seed(123)
+    cfg = _make_mini_v2_config()
+    spec = get_task_spec("parity_cumulative", profile=cfg.project.profile)
+    model = VERAModel.from_task_spec(spec, cfg, halting_mode="hybrid")
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    x = torch.randint(0, 2, (4, 8))
+    out = model({"inputs": x})
+    out.logits.sum().backward()
+    opt.step()
+    opt.zero_grad()
+
+    assert model.graph.nodes["n0"].node_type.value == "causal_gru"
+    preserver = OptimizerStatePreserver()
+    snap = preserver.snapshot(model, opt)
+    mut = StructuralPlasticity().widen_node_net2net(model.graph, "n0", delta_r=8, max_rank=48)
+    adapted = preserver.remap_snapshot(snap, mut, model=model)
+    preserver.apply_to_optimizer(model, opt, adapted)
+
+    out2 = model({"inputs": x})
+    out2.logits.sum().backward()
+    opt.step()
+    opt.zero_grad()
+    for p in model.parameters():
+        st = opt.state.get(p)
+        if st and "exp_avg" in st:
+            assert st["exp_avg"].shape == p.shape
