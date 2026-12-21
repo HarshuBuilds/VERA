@@ -9,6 +9,12 @@ from vera.data.base import (
     collate_task_batch,
     compute_dataset_sha256,
 )
+from vera.data.curriculum import (
+    CurriculumStage,
+    build_stage_indices,
+    get_curriculum_stages,
+    tag_sample_difficulty,
+)
 from vera.data.tasks import (
     DIAGNOSTIC_TASK_REGISTRY,
     GRID_REGIMES,
@@ -32,6 +38,7 @@ from vera.data.verifiers import (
 )
 
 __all__ = [
+    "CurriculumStage",
     "DIAGNOSTIC_TASK_REGISTRY",
     "DatasetManifest",
     "GRID_REGIMES",
@@ -41,13 +48,16 @@ __all__ = [
     "TaskMode",
     "TaskSpec",
     "build_modular_arithmetic_tabular_dataset",
+    "build_stage_indices",
     "build_task_dataloaders",
     "build_task_dataset",
     "collate_task_batch",
     "compute_dataset_sha256",
+    "get_curriculum_stages",
     "get_task_spec",
     "is_valid_dyck2",
     "simulate_grid_transform",
+    "tag_sample_difficulty",
     "verify_copy_reverse",
     "verify_cumulative_parity",
     "verify_dataset",
