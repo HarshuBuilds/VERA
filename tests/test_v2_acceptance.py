@@ -124,6 +124,15 @@ def _make_mini_v2_config(hidden_dim: int = 24, default_rank: int = 12, max_rank:
     cfg.training.epochs = 4
     cfg.training.lr = 0.004
     cfg.training.eval_interval = 1
+    cfg.data.train_samples = 64
+    cfg.data.val_samples = 32
+    cfg.data.evo_val_samples = 32
+    cfg.data.hparam_val_samples = 32
+    cfg.data.test_samples = 32
+    cfg.data.final_test_samples = 32
+    cfg.data.ood_test_samples = 32
+    cfg.data.five_split = True
+    cfg.data.v2_mode = True
     return cfg
 
 
@@ -177,17 +186,8 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     # 1. Build 5-split deterministic datasets with hash isolation.
     loaders = build_task_dataloaders(
         task_name=task_name,
+        config=cfg,
         seed=seed,
-        train_samples=64,
-        val_samples=32,
-        evo_val_samples=32,
-        hparam_val_samples=32,
-        test_samples=32,
-        final_test_samples=32,
-        ood_test_samples=32,
-        batch_size=cfg.training.batch_size,
-        num_workers=0,
-        profile=cfg.project.profile,
         five_split=True,
         v2_mode=True,
     )
