@@ -148,7 +148,6 @@ def _build_fresh_stack(cfg, spec, seed: int, tmp_dir: Path, run_name: str):
         task_name=spec.name,
         replay_ratio=0.20,
         seed=seed,
-        match_full_size=True,
     )
     train_cfg = TrainConfig.from_vera_config(
         cfg,
