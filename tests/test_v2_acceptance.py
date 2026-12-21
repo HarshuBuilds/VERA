@@ -328,19 +328,11 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     model_a.eval()
     model_b2.eval()
     with torch.no_grad():
-        out_a = model_a(
-            sample_batch.inputs,
-            lengths=sample_batch.lengths,
-            attention_mask=sample_batch.attention_mask,
-            halting_mode="hybrid",
-        )
-        out_b = model_b2(
-            sample_batch.inputs,
-            lengths=sample_batch.lengths,
-            attention_mask=sample_batch.attention_mask,
-            halting_mode="hybrid",
-        )
-    assert torch.equal(out_a["logits"], out_b["logits"])
+        out_a = model_a(sample_batch, halting_mode="hybrid")
+        out_b = model_b2(sample_batch, halting_mode="hybrid")
+    logits_a = out_a["logits"] if isinstance(out_a, dict) else out_a.logits
+    logits_b = out_b["logits"] if isinstance(out_b, dict) else out_b.logits
+    assert torch.equal(logits_a, logits_b)
 
     # 4. Evaluate `final_test` & `ood_test` (hybrid + FIXED(T_max)).
     evaluator = Evaluator(measure_latency=False)
