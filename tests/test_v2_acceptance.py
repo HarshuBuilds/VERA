@@ -329,15 +329,15 @@ def test_e2e_v2_pipeline_mid_training_resume_determinism_and_eval(tmp_path: Path
     model_b2.eval()
     with torch.no_grad():
         out_a = model_a(
-            sample_batch["inputs"],
-            lengths=sample_batch["lengths"],
-            attention_mask=sample_batch["attention_mask"],
+            sample_batch.inputs,
+            lengths=sample_batch.lengths,
+            attention_mask=sample_batch.attention_mask,
             halting_mode="hybrid",
         )
         out_b = model_b2(
-            sample_batch["inputs"],
-            lengths=sample_batch["lengths"],
-            attention_mask=sample_batch["attention_mask"],
+            sample_batch.inputs,
+            lengths=sample_batch.lengths,
+            attention_mask=sample_batch.attention_mask,
             halting_mode="hybrid",
         )
     assert torch.equal(out_a["logits"], out_b["logits"])
