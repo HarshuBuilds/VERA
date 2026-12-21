@@ -373,7 +373,7 @@ def _train_model(
             measure_latency=measure_latency and s_name == "final_test",
         )
 
-    topology = model.graph.to_topology_dict() if hasattr(model, "graph") else None
+    topology = model.graph.serialize_topology() if hasattr(model, "graph") else None
     node_utils: dict[str, float] = {}
     if tracker is not None and hasattr(model, "graph"):
         node_utils = {
