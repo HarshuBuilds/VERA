@@ -450,6 +450,15 @@ class OptimizerStatePreserver:
             if not param.requires_grad or name not in state_by_name:
                 continue
             saved_entry = state_by_name[name]
+            # Safety guard: drop stale optimizer state when a structural mutation
+            # (e.g. Net2Wider on causal.gru.*) changes parameter shape without an
+            # explicit moment-tensor remap. AdamW will re-initialize cleanly on step().
+            has_shape_mismatch = any(
+                isinstance(v, Tensor) and k != "step" and v.shape != param.shape
+                for k, v in saved_entry.items()
+            )
+            if has_shape_mismatch:
+                continue
             restored_entry: dict[str, Any] = {}
             for k, v in saved_entry.items():
                 if isinstance(v, Tensor):
