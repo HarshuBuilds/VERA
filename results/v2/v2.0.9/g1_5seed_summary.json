@@ -1,0 +1,378 @@
+{
+  "schema_version": "2.0.9-g1-5seed",
+  "vera_version": "2.0.9",
+  "git_sha": "e188600df3adf57230a7460acf0fec44e5250335",
+  "gate": "G1",
+  "task": "parity_cumulative",
+  "seeds": [
+    42,
+    123,
+    456,
+    789,
+    2026
+  ],
+  "config": {
+    "base_config": "configs\\v2_cpu_small.yaml",
+    "init_node_types": [
+      "causal_gru",
+      "low_rank_ffn",
+      "causal_gated"
+    ],
+    "global_ctx_mix": false,
+    "train_samples": 2000,
+    "epochs": 20,
+    "lr": 0.004,
+    "batch_size": 64,
+    "val_samples": 200,
+    "halting_mode": "hybrid",
+    "t_min": 2,
+    "t_max": 6,
+    "eps_state": 0.14,
+    "multistep_supervision": true,
+    "multistep_weight": 0.25,
+    "evolution_enabled": false
+  },
+  "environment": {
+    "device": "cpu",
+    "dtype": "float32",
+    "cuda_available": false,
+    "torch_version": "2.12.0+cpu"
+  },
+  "targets": {
+    "ood_l64_em": 0.95,
+    "ood_l128_em": 0.9
+  },
+  "active_params": 28911,
+  "total_params": 28911,
+  "total_wall_s": 653.315,
+  "verdict": "PASS",
+  "aggregate": {
+    "hparam_val_em": {
+      "n": 5,
+      "mean": 1.0,
+      "std": 0.0,
+      "ci95_half": 0.0,
+      "ci95_low": 1.0,
+      "ci95_high": 1.0,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "hparam_val_tok_acc": {
+      "n": 5,
+      "mean": 1.0,
+      "std": 0.0,
+      "ci95_half": 0.0,
+      "ci95_low": 1.0,
+      "ci95_high": 1.0,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "final_test_em": {
+      "n": 5,
+      "mean": 1.0,
+      "std": 0.0,
+      "ci95_half": 0.0,
+      "ci95_low": 1.0,
+      "ci95_high": 1.0,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "final_test_tok_acc": {
+      "n": 5,
+      "mean": 1.0,
+      "std": 0.0,
+      "ci95_half": 0.0,
+      "ci95_low": 1.0,
+      "ci95_high": 1.0,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "ood_default_em": {
+      "n": 5,
+      "mean": 0.999,
+      "std": 0.002236,
+      "ci95_half": 0.002776,
+      "ci95_low": 0.996224,
+      "ci95_high": 1.001776,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        0.995,
+        1.0
+      ]
+    },
+    "ood_default_tok_acc": {
+      "n": 5,
+      "mean": 0.999604,
+      "std": 0.000885,
+      "ci95_half": 0.001098,
+      "ci95_low": 0.998506,
+      "ci95_high": 1.000703,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        0.998022,
+        1.0
+      ]
+    },
+    "ood_l64_em": {
+      "n": 5,
+      "mean": 0.998,
+      "std": 0.002739,
+      "ci95_half": 0.0034,
+      "ci95_low": 0.9946,
+      "ci95_high": 1.0014,
+      "per_seed": [
+        0.995,
+        1.0,
+        1.0,
+        0.995,
+        1.0
+      ]
+    },
+    "ood_l64_tok_acc": {
+      "n": 5,
+      "mean": 0.999672,
+      "std": 0.000514,
+      "ci95_half": 0.000638,
+      "ci95_low": 0.999034,
+      "ci95_high": 1.000309,
+      "per_seed": [
+        0.999531,
+        1.0,
+        1.0,
+        0.998828,
+        1.0
+      ]
+    },
+    "ood_l128_em": {
+      "n": 5,
+      "mean": 0.996,
+      "std": 0.008944,
+      "ci95_half": 0.011106,
+      "ci95_low": 0.984894,
+      "ci95_high": 1.007106,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        0.98,
+        1.0
+      ]
+    },
+    "ood_l128_tok_acc": {
+      "n": 5,
+      "mean": 0.999508,
+      "std": 0.001101,
+      "ci95_half": 0.001367,
+      "ci95_low": 0.998141,
+      "ci95_high": 1.000874,
+      "per_seed": [
+        1.0,
+        1.0,
+        1.0,
+        0.997539,
+        1.0
+      ]
+    },
+    "wall_s": {
+      "n": 5,
+      "mean": 128.0524,
+      "std": 5.046136,
+      "ci95_half": 6.265606,
+      "ci95_low": 121.786794,
+      "ci95_high": 134.318006,
+      "per_seed": [
+        136.583,
+        123.872,
+        125.349,
+        126.016,
+        128.442
+      ]
+    },
+    "peak_rss_mb": {
+      "n": 5,
+      "mean": 297.496,
+      "std": 12.464972,
+      "ci95_half": 15.477307,
+      "ci95_low": 282.018693,
+      "ci95_high": 312.973307,
+      "per_seed": [
+        296.7,
+        293.9,
+        293.28,
+        318.43,
+        285.17
+      ]
+    }
+  },
+  "runs": [
+    {
+      "seed": 42,
+      "topology": "causal_gru,low_rank_ffn,causal_gated",
+      "train_samples": 2000,
+      "epochs": 20,
+      "lr": 0.004,
+      "batch_size": 64,
+      "active_params": 28911,
+      "total_params": 28911,
+      "wall_s": 136.583,
+      "peak_rss_mb": 296.7,
+      "hparam_val_em": 1.0,
+      "hparam_val_tok_acc": 1.0,
+      "hparam_val_steps": 3.985,
+      "final_test_em": 1.0,
+      "final_test_tok_acc": 1.0,
+      "final_test_steps": 3.98,
+      "ood_default_em": 1.0,
+      "ood_default_tok_acc": 1.0,
+      "ood_default_steps": 3.935,
+      "ood_l64_em": 0.995,
+      "ood_l64_tok_acc": 0.999531,
+      "ood_l64_steps": 3.93,
+      "ood_l128_em": 1.0,
+      "ood_l128_tok_acc": 1.0,
+      "ood_l128_steps": 3.955,
+      "status_l64": "PASS",
+      "status_l128": "PASS"
+    },
+    {
+      "seed": 123,
+      "topology": "causal_gru,low_rank_ffn,causal_gated",
+      "train_samples": 2000,
+      "epochs": 20,
+      "lr": 0.004,
+      "batch_size": 64,
+      "active_params": 28911,
+      "total_params": 28911,
+      "wall_s": 123.872,
+      "peak_rss_mb": 293.9,
+      "hparam_val_em": 1.0,
+      "hparam_val_tok_acc": 1.0,
+      "hparam_val_steps": 4.0,
+      "final_test_em": 1.0,
+      "final_test_tok_acc": 1.0,
+      "final_test_steps": 4.0,
+      "ood_default_em": 1.0,
+      "ood_default_tok_acc": 1.0,
+      "ood_default_steps": 4.0,
+      "ood_l64_em": 1.0,
+      "ood_l64_tok_acc": 1.0,
+      "ood_l64_steps": 4.0,
+      "ood_l128_em": 1.0,
+      "ood_l128_tok_acc": 1.0,
+      "ood_l128_steps": 4.0,
+      "status_l64": "PASS",
+      "status_l128": "PASS"
+    },
+    {
+      "seed": 456,
+      "topology": "causal_gru,low_rank_ffn,causal_gated",
+      "train_samples": 2000,
+      "epochs": 20,
+      "lr": 0.004,
+      "batch_size": 64,
+      "active_params": 28911,
+      "total_params": 28911,
+      "wall_s": 125.349,
+      "peak_rss_mb": 293.28,
+      "hparam_val_em": 1.0,
+      "hparam_val_tok_acc": 1.0,
+      "hparam_val_steps": 4.0,
+      "final_test_em": 1.0,
+      "final_test_tok_acc": 1.0,
+      "final_test_steps": 4.0,
+      "ood_default_em": 1.0,
+      "ood_default_tok_acc": 1.0,
+      "ood_default_steps": 4.0,
+      "ood_l64_em": 1.0,
+      "ood_l64_tok_acc": 1.0,
+      "ood_l64_steps": 4.0,
+      "ood_l128_em": 1.0,
+      "ood_l128_tok_acc": 1.0,
+      "ood_l128_steps": 4.0,
+      "status_l64": "PASS",
+      "status_l128": "PASS"
+    },
+    {
+      "seed": 789,
+      "topology": "causal_gru,low_rank_ffn,causal_gated",
+      "train_samples": 2000,
+      "epochs": 20,
+      "lr": 0.004,
+      "batch_size": 64,
+      "active_params": 28911,
+      "total_params": 28911,
+      "wall_s": 126.016,
+      "peak_rss_mb": 318.43,
+      "hparam_val_em": 1.0,
+      "hparam_val_tok_acc": 1.0,
+      "hparam_val_steps": 3.975,
+      "final_test_em": 1.0,
+      "final_test_tok_acc": 1.0,
+      "final_test_steps": 3.98,
+      "ood_default_em": 0.995,
+      "ood_default_tok_acc": 0.998022,
+      "ood_default_steps": 3.96,
+      "ood_l64_em": 0.995,
+      "ood_l64_tok_acc": 0.998828,
+      "ood_l64_steps": 3.97,
+      "ood_l128_em": 0.98,
+      "ood_l128_tok_acc": 0.997539,
+      "ood_l128_steps": 3.995,
+      "status_l64": "PASS",
+      "status_l128": "PASS"
+    },
+    {
+      "seed": 2026,
+      "topology": "causal_gru,low_rank_ffn,causal_gated",
+      "train_samples": 2000,
+      "epochs": 20,
+      "lr": 0.004,
+      "batch_size": 64,
+      "active_params": 28911,
+      "total_params": 28911,
+      "wall_s": 128.442,
+      "peak_rss_mb": 285.17,
+      "hparam_val_em": 1.0,
+      "hparam_val_tok_acc": 1.0,
+      "hparam_val_steps": 3.79,
+      "final_test_em": 1.0,
+      "final_test_tok_acc": 1.0,
+      "final_test_steps": 3.835,
+      "ood_default_em": 1.0,
+      "ood_default_tok_acc": 1.0,
+      "ood_default_steps": 3.9,
+      "ood_l64_em": 1.0,
+      "ood_l64_tok_acc": 1.0,
+      "ood_l64_steps": 3.915,
+      "ood_l128_em": 1.0,
+      "ood_l128_tok_acc": 1.0,
+      "ood_l128_steps": 3.975,
+      "status_l64": "PASS",
+      "status_l128": "PASS"
+    }
+  ]
+}
