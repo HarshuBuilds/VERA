@@ -1,0 +1,6 @@
+hypothesis,seed,topology,train_samples,epochs,lr,t_max,batch_size,active_params,total_params,wall_s,peak_rss_mb,hparam_val_em,hparam_val_tok_acc,hparam_val_steps,final_test_em,final_test_tok_acc,final_test_steps,ood_default_em,ood_default_tok_acc,ood_default_steps,ood_l64_em,ood_l64_tok_acc,ood_l64_steps,ood_l128_em,ood_l128_tok_acc,ood_l128_steps,status_l64,status_l128
+h1_gru_ffn_gated,42,"causal_gru,low_rank_ffn,causal_gated",2000,25,0.004,6,64,29056,29056,339.485,102.93,0.945,0.945,3.565,0.95,0.95,3.56,0.63,0.63,3.71,0.62,0.62,3.705,0.53,0.53,3.92,NOT MET,NOT MET
+h1_gru_ffn_gated,123,"causal_gru,low_rank_ffn,causal_gated",2000,25,0.004,6,64,29056,29056,373.381,234.33,0.6,0.6,3.705,0.61,0.61,3.7,0.48,0.48,4.08,0.5,0.5,4.035,0.5,0.5,4.18,NOT MET,NOT MET
+h1_gru_ffn_gated,456,"causal_gru,low_rank_ffn,causal_gated",2000,25,0.004,6,64,29056,29056,323.339,105.05,0.98,0.98,4.06,0.94,0.94,4.145,0.56,0.56,4.52,0.575,0.575,4.51,0.5,0.5,4.795,NOT MET,NOT MET
+h1_gru_ffn_gated,789,"causal_gru,low_rank_ffn,causal_gated",2000,25,0.004,6,64,29056,29056,369.469,95.91,0.91,0.91,4.23,0.945,0.945,4.135,0.76,0.76,4.085,0.695,0.695,4.05,0.64,0.64,4.075,NOT MET,NOT MET
+h1_gru_ffn_gated,2026,"causal_gru,low_rank_ffn,causal_gated",2000,25,0.004,6,64,29056,29056,388.454,105.48,0.84,0.84,3.235,0.735,0.735,3.18,0.765,0.765,3.05,0.755,0.755,3.03,0.675,0.675,3.015,NOT MET,NOT MET
