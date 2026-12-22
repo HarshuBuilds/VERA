@@ -244,7 +244,7 @@ def _run_single_experiment(
     train_time_s = time.perf_counter() - t0
     peak_rss_mb = max(rss_start, float(get_rss_mb()))
 
-    evaluator = Evaluator(device="cpu", measure_latency=False)
+    evaluator = Evaluator(measure_latency=False)
     hparam_res = evaluator.evaluate(
         model=model,
         dataloader=loaders["hparam_val"],
