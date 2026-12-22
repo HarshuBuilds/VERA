@@ -1,0 +1,6 @@
+seed,topology,train_samples,epochs,lr,batch_size,active_params,total_params,wall_s,peak_rss_mb,hparam_val_em,hparam_val_tok_acc,hparam_val_steps,final_test_em,final_test_tok_acc,final_test_steps,ood_default_em,ood_default_tok_acc,ood_default_steps,ood_l64_em,ood_l64_tok_acc,ood_l64_steps,ood_l128_em,ood_l128_tok_acc,ood_l128_steps,status_l64,status_l128
+42,"causal_gru,low_rank_ffn,causal_gated",2000,20,0.004,64,28911,28911,136.583,296.7,1.0,1.0,3.985,1.0,1.0,3.98,1.0,1.0,3.935,0.995,0.999531,3.93,1.0,1.0,3.955,PASS,PASS
+123,"causal_gru,low_rank_ffn,causal_gated",2000,20,0.004,64,28911,28911,123.872,293.9,1.0,1.0,4.0,1.0,1.0,4.0,1.0,1.0,4.0,1.0,1.0,4.0,1.0,1.0,4.0,PASS,PASS
+456,"causal_gru,low_rank_ffn,causal_gated",2000,20,0.004,64,28911,28911,125.349,293.28,1.0,1.0,4.0,1.0,1.0,4.0,1.0,1.0,4.0,1.0,1.0,4.0,1.0,1.0,4.0,PASS,PASS
+789,"causal_gru,low_rank_ffn,causal_gated",2000,20,0.004,64,28911,28911,126.016,318.43,1.0,1.0,3.975,1.0,1.0,3.98,0.995,0.998022,3.96,0.995,0.998828,3.97,0.98,0.997539,3.995,PASS,PASS
+2026,"causal_gru,low_rank_ffn,causal_gated",2000,20,0.004,64,28911,28911,128.442,285.17,1.0,1.0,3.79,1.0,1.0,3.835,1.0,1.0,3.9,1.0,1.0,3.915,1.0,1.0,3.975,PASS,PASS
