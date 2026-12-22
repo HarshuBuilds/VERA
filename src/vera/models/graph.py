@@ -31,6 +31,7 @@ class NodeType(str, Enum):
     CAUSAL_GRU = "causal_gru"
     CAUSAL_CONV_SCAN = "causal_conv_scan"
     CAUSAL_BIDIR = "causal_bidir"
+    ATTN_MIX = "attn_mix"
 
 
 CAUSAL_NODE_TYPES = frozenset(
@@ -177,6 +178,11 @@ class NodeModule(nn.Module):
             self.ctx_scale = nn.Linear(hidden_dim, hidden_dim)
             self.ctx_down = nn.Linear(hidden_dim, rank)
             self.ctx_up = nn.Linear(rank, hidden_dim)
+        elif self.node_type == NodeType.ATTN_MIX:
+            self.q_proj = nn.Linear(hidden_dim, rank)
+            self.k_proj = nn.Linear(hidden_dim, rank)
+            self.v_proj = nn.Linear(hidden_dim, rank)
+            self.w_out = nn.Linear(rank, hidden_dim)
         elif self.node_type in CAUSAL_NODE_TYPES:
             self.causal = CausalNode(
                 hidden_dim=hidden_dim,
@@ -194,7 +200,7 @@ class NodeModule(nn.Module):
     def _output_linear(self) -> nn.Linear:
         if self.node_type == NodeType.LOW_RANK_FFN:
             return self.w2
-        if self.node_type == NodeType.GLU_MLP:
+        if self.node_type in {NodeType.GLU_MLP, NodeType.ATTN_MIX}:
             return self.w_out
         if self.node_type == NodeType.TOKEN_CONV_MIX:
             return self.pw_out
@@ -205,7 +211,7 @@ class NodeModule(nn.Module):
     def _output_param_prefix(self) -> str:
         if self.node_type == NodeType.LOW_RANK_FFN:
             return "w2"
-        if self.node_type == NodeType.GLU_MLP:
+        if self.node_type in {NodeType.GLU_MLP, NodeType.ATTN_MIX}:
             return "w_out"
         if self.node_type == NodeType.TOKEN_CONV_MIX:
             return "pw_out"
@@ -218,6 +224,8 @@ class NodeModule(nn.Module):
             return [("w1", self.w1)]
         if self.node_type == NodeType.GLU_MLP:
             return [("w_gate", self.w_gate), ("w_val", self.w_val)]
+        if self.node_type == NodeType.ATTN_MIX:
+            return [("q_proj", self.q_proj), ("k_proj", self.k_proj), ("v_proj", self.v_proj)]
         if self.node_type == NodeType.TOKEN_CONV_MIX:
             return [("pw_in", self.pw_in)]
         if self.node_type in {NodeType.CAUSAL_GATED, NodeType.CAUSAL_CONV_SCAN}:
@@ -255,6 +263,15 @@ class NodeModule(nn.Module):
             if mask_exp is not None:
                 c = c * mask_exp
             out = self.pw_out(F.silu(self.pw_in(c)))
+        elif self.node_type == NodeType.ATTN_MIX:
+            q = self.q_proj(h)
+            k = self.k_proj(h)
+            v = self.v_proj(h)
+            scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(float(self.rank))
+            if mask is not None:
+                scores = scores.masked_fill(~mask.bool().unsqueeze(1), -1e9)
+            attn = torch.softmax(scores, dim=-1)
+            out = self.w_out(torch.matmul(attn, v))
         elif self.node_type in CAUSAL_NODE_TYPES:
             out, h_final = self.causal(h, previous_state=previous_state, context=mask)
         else:  # NodeType.GLOBAL_CTX_MIX
@@ -339,11 +356,18 @@ class NodeModule(nn.Module):
         idx_tensor = torch.tensor(src_indices, dtype=torch.long, device=device)
 
         with torch.no_grad():
+            qk_scale = (
+                ((float(new_rank) / float(old_rank)) ** 0.25) / div_tensor.sqrt()
+                if self.node_type == NodeType.ATTN_MIX
+                else None
+            )
             # Expand incoming linear layers along dim=0 (output features = rank).
             for name, lin in in_linears:
                 old_w = lin.weight.detach().clone()
                 old_b = lin.bias.detach().clone() if lin.bias is not None else None
                 new_w = old_w.index_select(0, idx_tensor)
+                if qk_scale is not None and name in {"q_proj", "k_proj"}:
+                    new_w = new_w * qk_scale.unsqueeze(1)
                 if noise_std > 0.0:
                     noise = torch.randn_like(new_w[old_rank:]) * noise_std
                     new_w[old_rank:] = new_w[old_rank:] + noise
@@ -353,6 +377,8 @@ class NodeModule(nn.Module):
 
                 if old_b is not None:
                     new_b = old_b.index_select(0, idx_tensor)
+                    if qk_scale is not None and name in {"q_proj", "k_proj"}:
+                        new_b = new_b * qk_scale
                     lin.bias = nn.Parameter(new_b)
                     remap[f"{name}.bias"] = (old_b, src_indices, [1] * new_rank)
 
@@ -383,6 +409,8 @@ class NodeModule(nn.Module):
             per_tok = norm_flops + 2 * (2 * d * r + r * d) + r
         elif self.node_type == NodeType.TOKEN_CONV_MIX:
             per_tok = norm_flops + 2 * (3 * d + d * r + r * d)
+        elif self.node_type == NodeType.ATTN_MIX:
+            per_tok = norm_flops + 2 * (3 * d * r + r * d)
         else:  # GLOBAL_CTX_MIX
             per_tok = norm_flops + 2 * (d * d + d * r + r * d) + d
         return int(batch_tokens * per_tok)
