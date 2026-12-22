@@ -39,3 +39,20 @@
 - **Reason:** `--max-minutes 10.0` CPU budget reached after run 5 at `11.59m` (`695.6s`).
 - **Affected Runs:** `grid_symbolic` (`A/scale_800_10ep`), all `scale_2000_10ep` (G1, G2, G5, G6), `scale_10000_20ep` (G3, G4), and Experiments **B** (specialized recurrence), **C** (task topologies), **D** (halting budget `t_max=10, t_min=4, eps_state=0.05`), **E** (step supervision), and **F** (curriculum `replay_ratio=0.20`).
 - **Status:** Recorded explicitly as **`NOT RUN (CPU budget)`** with zero fabrication or extrapolation.
+
+
+## Full Recovery Sweep Update (with `NodeType.ATTN_MIX`)
+
+- **Script:** `experiments/v2/run_v2_0_8_full_sweep.py` (commits `20a10f3`, `b67ba31`)
+- **Artifacts:** `results/v2/v2.0.8/full_recovery_experiments.json` (`846b1ac`), `results/v2/v2.0.8/full_recovery_experiments.csv` (`f4e5b09`)
+- **Environment:** CPU-only (`cuda=False`, `float32`), `seed=42`, no artificial time cutoff, `total_wall_s=4270.8s` (`14/14` completed)
+- **Full pytest:** `249 passed, 0 failed, 0 skipped, 1 warning` (`PYTHONPATH=src`)
+- **Bug fix during sweep:** `b67ba31` added `init_node_types` to `cfg.model.graph.allowed_node_types` before checkpoint save/load so `attn_mix` passes `VERAConfig.validate()`.
+- **Key findings:**
+  - **G1 (`parity_cumulative`) — PASS (single seed 42):** Removing `global_ctx_mix` with `causal_gru` achieves **1.0000** `hparam_val` / `final_test` / `ood_test` EM (`+0.3820` vs V2.0.7). `[causal_gru, low_rank_ffn, causal_gated]` matches **1.0000** with fewer params (`28,911` vs `34,935`). `causal_bidir`-only (`0.3750` OOD) and `causal_gated`-only (`0.3700` OOD) do not generalize.
+  - **G2 (`balanced_parens`) — NOT MET:** Both `shuffled` and `curriculum` reach `hparam_val=0.9550`, `final_test=0.9400`, `ood_test=0.6150` (`-0.0180` vs V2.0.7).
+  - **G3 (`sorting`) — NOT MET (major ID breakthrough):** `attn_mix` lifts `hparam_val` from `0.6950` to **`0.9600`** (`final_test` `0.6050` -> **`0.9550`**), though `ood_test=0.0000`.
+  - **G4 (`sequence_copy_reverse`) — NOT MET (massive ID breakthrough):** `attn_mix` lifts `hparam_val` from `0.0100` to **`1.0000`** (`final_test` `0.0050` -> **`0.9900`**), though `ood_test=0.0000`.
+  - **G5 (`modular_arithmetic`) — NOT MET:** Both `direct_ce` and `multistep` yield `hparam_val=0.1100`, `final_test=0.1250`, `ood_test=0.1000` (`+0.0060` vs V2.0.7).
+  - **G6 (`grid_symbolic`) — NOT MET:** Both `shuffled` and `curriculum` yield `hparam_val=0.2100`, `final_test=0.1900`, `ood_test=0.1500` (`-0.0140` vs V2.0.7).
+- **Release status:** **`v2.0.0` remains unreleased** (G2–G6 `NOT MET` on OOD; G1 requires 5-seed confirmation).
