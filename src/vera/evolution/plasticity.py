@@ -70,6 +70,9 @@ def _estimate_widen_added_params(node: NodeModule, delta_r: int) -> int:
     if node.node_type == NodeType.GLU_MLP:
         # w_gate (d*delta + delta), w_val (d*delta + delta), w_out (delta*d)
         return (3 * d + 2) * delta_r
+    if node.node_type == NodeType.ATTN_MIX:
+        # q_proj, k_proj, v_proj (each d*delta + delta), w_out (delta*d)
+        return (4 * d + 3) * delta_r
     if node.node_type in {NodeType.CAUSAL_GATED, NodeType.CAUSAL_CONV_SCAN}:
         # causal.w_val (d*delta + delta), causal.w_gate (d*delta + delta), causal.w_out (delta*d)
         return (3 * d + 2) * delta_r
