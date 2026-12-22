@@ -170,6 +170,9 @@ def _run_single_experiment(
     cfg.model.graph.min_nodes = min(3, len(init_node_types))
     cfg.model.graph.max_nodes = max(10, len(init_node_types))
     cfg.model.graph.init_node_types = list(init_node_types)
+    for nt in init_node_types:
+        if nt not in cfg.model.graph.allowed_node_types:
+            cfg.model.graph.allowed_node_types.append(nt)
     cfg.computation.halting_mode = "hybrid"
     cfg.computation.t_min = int(t_min)
     cfg.computation.t_max = int(t_max)
