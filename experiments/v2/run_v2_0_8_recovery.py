@@ -387,27 +387,16 @@ def build_experiment_matrix(seed: int = 42, smoke: bool = False) -> list[dict[st
                 init_node_types=WINNING_V206_INIT_NODES,
             )
         )
-        specs.append(
-            dict(
-                exp_id="A",
-                label="scale_2000_20ep",
-                task=task,
-                seed=seed,
-                train_samples=2000,
-                epochs=20,
-                init_node_types=WINNING_V206_INIT_NODES,
-            )
-        )
-    # 5000-sample scaling on the fastest/closest gates (G1, G2, G5, G6)
+    # 2000-sample scaling on the fastest/closest gates (G1, G2, G5, G6)
     for task in ("parity_cumulative", "balanced_parens", "modular_arithmetic", "grid_symbolic"):
         specs.append(
             dict(
                 exp_id="A",
-                label="scale_5000_20ep",
+                label="scale_2000_10ep",
                 task=task,
                 seed=seed,
-                train_samples=5000,
-                epochs=20,
+                train_samples=2000,
+                epochs=10,
                 init_node_types=WINNING_V206_INIT_NODES,
             )
         )
@@ -421,8 +410,8 @@ def build_experiment_matrix(seed: int = 42, smoke: bool = False) -> list[dict[st
                     label=f"recurrence_{node_type}_only",
                     task=task,
                     seed=seed,
-                    train_samples=2000,
-                    epochs=20,
+                    train_samples=800,
+                    epochs=10,
                     init_node_types=[node_type, node_type, node_type],
                 )
             )
@@ -442,8 +431,8 @@ def build_experiment_matrix(seed: int = 42, smoke: bool = False) -> list[dict[st
                 label=f"topo_{'_'.join(nodes)}",
                 task=task,
                 seed=seed,
-                train_samples=2000,
-                epochs=20,
+                train_samples=800,
+                epochs=10,
                 init_node_types=nodes,
             )
         )
@@ -453,42 +442,14 @@ def build_experiment_matrix(seed: int = 42, smoke: bool = False) -> list[dict[st
         specs.append(
             dict(
                 exp_id="D",
-                label="halt_t6_default",
-                task=task,
-                seed=seed,
-                train_samples=2000,
-                epochs=20,
-                init_node_types=WINNING_V206_INIT_NODES,
-                t_min=2,
-                t_max=6,
-                eps_state=0.14,
-            )
-        )
-        specs.append(
-            dict(
-                exp_id="D",
                 label="halt_t10_tmin4_eps005",
                 task=task,
                 seed=seed,
-                train_samples=2000,
-                epochs=20,
+                train_samples=800,
+                epochs=10,
                 init_node_types=WINNING_V206_INIT_NODES,
                 t_min=4,
                 t_max=10,
-                eps_state=0.05,
-            )
-        )
-        specs.append(
-            dict(
-                exp_id="D",
-                label="halt_t12_tmin4_eps005",
-                task=task,
-                seed=seed,
-                train_samples=2000,
-                epochs=20,
-                init_node_types=WINNING_V206_INIT_NODES,
-                t_min=4,
-                t_max=12,
                 eps_state=0.05,
             )
         )
@@ -501,23 +462,10 @@ def build_experiment_matrix(seed: int = 42, smoke: bool = False) -> list[dict[st
                 label="supervision_final_only",
                 task=task,
                 seed=seed,
-                train_samples=2000,
-                epochs=20,
+                train_samples=800,
+                epochs=10,
                 init_node_types=WINNING_V206_INIT_NODES,
                 multistep_supervision=False,
-            )
-        )
-        specs.append(
-            dict(
-                exp_id="E",
-                label="supervision_multistep",
-                task=task,
-                seed=seed,
-                train_samples=2000,
-                epochs=20,
-                init_node_types=WINNING_V206_INIT_NODES,
-                multistep_supervision=True,
-                multistep_weight=0.25,
             )
         )
 
@@ -526,23 +474,11 @@ def build_experiment_matrix(seed: int = 42, smoke: bool = False) -> list[dict[st
         specs.append(
             dict(
                 exp_id="F",
-                label="schedule_shuffled",
-                task=task,
-                seed=seed,
-                train_samples=2000,
-                epochs=20,
-                init_node_types=WINNING_V206_INIT_NODES,
-                curriculum=False,
-            )
-        )
-        specs.append(
-            dict(
-                exp_id="F",
                 label="schedule_curriculum_r20",
                 task=task,
                 seed=seed,
-                train_samples=2000,
-                epochs=20,
+                train_samples=800,
+                epochs=10,
                 init_node_types=WINNING_V206_INIT_NODES,
                 curriculum=True,
                 replay_ratio=0.20,
