@@ -29,6 +29,7 @@ import copy
 import csv
 import json
 import math
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -36,8 +37,10 @@ from typing import Any
 import torch
 
 from vera.data.tasks import build_task_dataloaders, get_task_spec
-from vera.evaluation.benchmarks import _apply_overrides, _build_model_by_name, _get_git_sha
+from vera.evaluation.benchmarks import _apply_overrides, _get_git_sha
 from vera.evaluation.evaluator import Evaluator
+from vera.models.vera_model import VERAModel
+from vera.training.checkpoint import load_checkpoint
 from vera.training.trainer import TrainConfig, Trainer
 from vera.utils.config import load_config
 from vera.utils.profiling import (
@@ -160,113 +163,107 @@ def _run_single_experiment(
     set_seed(seed)
 
     cfg = load_config(base_cfg_path)
-    cfg = copy.deepcopy(cfg)
-    overrides = {
-        "model": {
-            "graph": {
-                "init_nodes": len(init_node_types),
-                "min_nodes": min(3, len(init_node_types)),
-                "max_nodes": max(10, len(init_node_types)),
-                "init_node_types": list(init_node_types),
-            }
+    cfg = _apply_overrides(
+        cfg,
+        seed=seed,
+        epochs=epochs,
+        batch_size=batch_size,
+        sample_overrides={
+            "train": train_samples,
+            "val": val_samples,
+            "evo_val": val_samples,
+            "hparam_val": val_samples,
+            "test": val_samples,
+            "final_test": val_samples,
+            "ood_test": val_samples,
         },
-        "computation": {
-            "halting_mode": "hybrid",
-            "t_min": t_min,
-            "t_max": t_max,
-            "eps_state": eps_state,
-            "multistep_supervision": multistep_supervision,
-            "multistep_weight": multistep_weight,
-        },
-        "training": {
-            "epochs": epochs,
-            "batch_size": batch_size,
-            "lr": lr,
-        },
-        "data": {
-            "train_samples": train_samples,
-            "val_samples": val_samples,
-            "evo_val_samples": val_samples,
-            "hparam_val_samples": val_samples,
-            "test_samples": val_samples,
-            "final_test_samples": val_samples,
-            "ood_test_samples": val_samples,
-        },
-    }
-    cfg = _apply_overrides(cfg, overrides)
+    )
+    cfg.runtime.device = "cpu"
+    cfg.runtime.dtype = "float32"
+    cfg.training.lr = float(lr)
+    cfg.data.five_split = True
+    cfg.data.v2_mode = True
+    cfg.model.graph.init_nodes = len(init_node_types)
+    cfg.model.graph.min_nodes = min(3, len(init_node_types))
+    cfg.model.graph.max_nodes = max(10, len(init_node_types))
+    cfg.model.graph.init_node_types = list(init_node_types)
+    cfg.computation.halting_mode = "hybrid"
+    cfg.computation.t_min = int(t_min)
+    cfg.computation.t_max = int(t_max)
+    cfg.computation.eps_state = float(eps_state)
+    cfg.computation.multistep_supervision = bool(multistep_supervision)
+    cfg.computation.multistep_weight = float(multistep_weight)
+    cfg.evolution.enabled = False
 
-    spec = get_task_spec(task)
+    spec = get_task_spec(task, profile=cfg.project.profile)
     loaders = build_task_dataloaders(
-        task=task,
-        cfg=cfg,
+        spec,
+        cfg,
         seed=seed,
         batch_size=batch_size,
-        five_split=True,
-        v2_mode=True,
-        train_samples=train_samples,
-        evo_val_samples=val_samples,
-        hparam_val_samples=val_samples,
-        final_test_samples=val_samples,
-        ood_test_samples=val_samples,
+        curriculum_enabled=curriculum,
+        replay_ratio=replay_ratio if curriculum else 0.0,
     )
 
-    model = _build_model_by_name(
-        "vera_v2_no_evolution",
-        cfg=cfg,
-        spec=spec,
-        seed=seed,
-    )
+    model = VERAModel.from_task_spec(spec, cfg, halting_mode="hybrid")
     active_params = int(count_active_params(model))
     total_params = int(count_total_params(model))
 
     t0 = time.perf_counter()
     rss_start = float(get_rss_mb())
-    train_cfg = TrainConfig(
-        epochs=epochs,
-        lr=lr,
-        weight_decay=float(cfg.training.weight_decay),
-        grad_clip_norm=float(cfg.training.grad_clip_norm),
-        lr_scheduler=str(cfg.training.lr_scheduler),
-        batch_size=batch_size,
-        device="cpu",
-        eval_interval=max(1, epochs // 2),
-        multistep_supervision=multistep_supervision,
-        multistep_weight=multistep_weight,
-        t_min=t_min,
-        t_max=t_max,
-        ood_t_max=int(cfg.computation.ood_t_max),
-        eps_state=eps_state,
-        eps_out=float(cfg.computation.eps_out),
-        patience=int(cfg.computation.patience),
-        halting_mode="hybrid",
-        curriculum_enabled=curriculum,
-        replay_ratio=replay_ratio if curriculum else 0.0,
-    )
-    trainer = Trainer(model=model, task_spec=spec, cfg=train_cfg)
-    trainer.fit(
-        train_loader=loaders["train"],
-        val_loader=loaders["hparam_val"],
-        seed=seed,
-    )
+    with tempfile.TemporaryDirectory(prefix=f"vera_v208_{exp_id}_") as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        train_cfg = TrainConfig.from_vera_config(
+            cfg,
+            epochs=epochs,
+            seed=seed,
+            checkpoints_dir=str(tmp_path / "ckpts"),
+            experiments_dir=str(tmp_path / "exps"),
+            run_name=f"{task}_{exp_id}_{label}_s{seed}",
+            save_checkpoints=True,
+            save_json_logs=False,
+            measure_eval_latency=False,
+            eval_halting_mode="hybrid",
+        )
+        trainer = Trainer(
+            model=model,
+            task_spec=spec,
+            config=cfg,
+            train_config=train_cfg,
+        )
+        fit_metrics = trainer.fit(
+            train_loader=loaders["train"],
+            val_loader=loaders["hparam_val"],
+            evo_val_loader=loaders["evo_val"],
+            epochs=epochs,
+        )
+        ckpt = getattr(fit_metrics, "best_checkpoint_path", None)
+        if ckpt and Path(ckpt).is_file():
+            load_checkpoint(ckpt, model=model, restore_rng=False, map_location=trainer.device)
+
     train_time_s = time.perf_counter() - t0
     peak_rss_mb = max(rss_start, float(get_rss_mb()))
 
-    evaluator = Evaluator(
+    evaluator = Evaluator(device="cpu", measure_latency=False)
+    hparam_res = evaluator.evaluate(
         model=model,
+        dataloader=loaders["hparam_val"],
         task_spec=spec,
-        device="cpu",
-        t_max=t_max,
-        ood_t_max=int(cfg.computation.ood_t_max),
         halting_mode="hybrid",
-        eps_state=eps_state,
-        eps_out=float(cfg.computation.eps_out),
-        patience=int(cfg.computation.patience),
-        t_min=t_min,
     )
-
-    hparam_res = evaluator.evaluate(loaders["hparam_val"], is_ood=False)
-    final_res = evaluator.evaluate(loaders["final_test"], is_ood=False)
-    ood_res = evaluator.evaluate(loaders["ood_test"], is_ood=True)
+    final_res = evaluator.evaluate(
+        model=model,
+        dataloader=loaders["final_test"],
+        task_spec=spec,
+        halting_mode="hybrid",
+    )
+    ood_res = evaluator.evaluate(
+        model=model,
+        dataloader=loaders["ood_test"],
+        task_spec=spec,
+        halting_mode="hybrid",
+        t_max_override=int(cfg.computation.ood_t_max),
+    )
 
     ood_em = float(ood_res.exact_match)
     status = "PASS" if ood_em >= threshold else "NOT MET"
@@ -298,8 +295,8 @@ def _run_single_experiment(
         "final_test_pm": round(float(final_res.primary_metric), 6),
         "ood_test_em": round(ood_em, 6),
         "ood_test_pm": round(float(ood_res.primary_metric), 6),
-        "avg_steps_id": round(float(final_res.avg_steps), 4),
-        "avg_steps_ood": round(float(ood_res.avg_steps), 4),
+        "avg_steps_id": round(float(final_res.mean_steps), 4),
+        "avg_steps_ood": round(float(ood_res.mean_steps), 4),
         "v207_baseline_ood_em": round(v207_baseline_ood_em, 6),
         "delta_ood_em_vs_v207": round(ood_em - v207_baseline_ood_em, 6),
         "notes": "",
