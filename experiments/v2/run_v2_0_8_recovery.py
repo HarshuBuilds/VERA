@@ -197,12 +197,12 @@ def _run_single_experiment(
 
     spec = get_task_spec(task, profile=cfg.project.profile)
     loaders = build_task_dataloaders(
-        spec,
+        task,
         cfg,
         seed=seed,
-        batch_size=batch_size,
-        curriculum_enabled=curriculum,
-        replay_ratio=replay_ratio if curriculum else 0.0,
+        ood=True,
+        five_split=True,
+        v2_mode=True,
     )
 
     model = VERAModel.from_task_spec(spec, cfg, halting_mode="hybrid")
