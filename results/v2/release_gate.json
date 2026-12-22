@@ -1,0 +1,1054 @@
+{
+  "schema_version": "2.0",
+  "vera_version": "2.0.7",
+  "git_sha": "edcc9cb2b681ad1670d93489875eb4a6a6156ae9",
+  "overall_status": "NOT MET",
+  "release_tagged": false,
+  "gates_passed": 8,
+  "gates_not_met": [
+    "G1",
+    "G2",
+    "G3",
+    "G4",
+    "G5",
+    "G6"
+  ],
+  "seeds": [
+    42,
+    123,
+    456,
+    789,
+    2026
+  ],
+  "environment": {
+    "device": "cpu",
+    "dtype": "float32",
+    "cuda_available": false,
+    "torch_version": "2.12.0+cpu",
+    "python_version": "3.13.14"
+  },
+  "gates": {
+    "G1": {
+      "status": "NOT MET",
+      "criterion": "Benchmark A (parity_cumulative)",
+      "threshold": "L=64 >= 0.95; L=128 >= 0.90 (exact_match, 5-seed mean)",
+      "measured": {
+        "L=64": {
+          "n": 5,
+          "mean": 0.618,
+          "std": 0.419085,
+          "ci95_half": 0.520363,
+          "ci95_low": 0.097637,
+          "ci95_high": 1.138363,
+          "per_seed": [
+            0.73,
+            1.0,
+            0.265,
+            1.0,
+            0.095
+          ]
+        },
+        "L=128": {
+          "n": 5,
+          "mean": 0.437,
+          "std": 0.496722,
+          "ci95_half": 0.616762,
+          "ci95_low": -0.179762,
+          "ci95_high": 1.053762,
+          "per_seed": [
+            0.195,
+            0.95,
+            0.035,
+            1.0,
+            0.005
+          ]
+        }
+      },
+      "gap": {
+        "L=64": -0.332,
+        "L=128": -0.463
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G2": {
+      "status": "NOT MET",
+      "criterion": "Benchmark B (balanced_parens)",
+      "threshold": "L=64 >= 0.90; L=128 >= 0.80 (exact_match, 5-seed mean)",
+      "measured": {
+        "L=64": {
+          "n": 5,
+          "mean": 0.633,
+          "std": 0.072938,
+          "ci95_half": 0.090565,
+          "ci95_low": 0.542435,
+          "ci95_high": 0.723565,
+          "per_seed": [
+            0.64,
+            0.62,
+            0.74,
+            0.535,
+            0.63
+          ]
+        },
+        "L=128": {
+          "n": 5,
+          "mean": 0.601,
+          "std": 0.092358,
+          "ci95_half": 0.114678,
+          "ci95_low": 0.486322,
+          "ci95_high": 0.715678,
+          "per_seed": [
+            0.595,
+            0.54,
+            0.74,
+            0.5,
+            0.63
+          ]
+        }
+      },
+      "gap": {
+        "L=64": -0.267,
+        "L=128": -0.199
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G3": {
+      "status": "NOT MET",
+      "criterion": "Benchmark C (sorting)",
+      "threshold": "L=32 >= 0.85; L=64 >= 0.75 (exact_match, 5-seed mean)",
+      "measured": {
+        "L=32": {
+          "n": 5,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "per_seed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "L=64": {
+          "n": 5,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "per_seed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "gap": {
+        "L=32": -0.85,
+        "L=64": -0.75
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G4": {
+      "status": "NOT MET",
+      "criterion": "Benchmark D (sequence_copy_reverse)",
+      "threshold": "L=64 >= 0.95; L=128 >= 0.90 (exact_match, 5-seed mean)",
+      "measured": {
+        "L=64": {
+          "n": 5,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "per_seed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "L=128": {
+          "n": 5,
+          "mean": 0.0,
+          "std": 0.0,
+          "ci95_half": 0.0,
+          "ci95_low": 0.0,
+          "ci95_high": 0.0,
+          "per_seed": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "gap": {
+        "L=64": -0.95,
+        "L=128": -0.9
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G5": {
+      "status": "NOT MET",
+      "criterion": "Benchmark E (modular_arithmetic)",
+      "threshold": "3-op >= 0.90; 5-op >= 0.80 (exact_match, 5-seed mean)",
+      "measured": {
+        "3-op": {
+          "n": 5,
+          "mean": 0.087,
+          "std": 0.011511,
+          "ci95_half": 0.014293,
+          "ci95_low": 0.072707,
+          "ci95_high": 0.101293,
+          "per_seed": [
+            0.08,
+            0.075,
+            0.105,
+            0.09,
+            0.085
+          ]
+        },
+        "5-op": {
+          "n": 5,
+          "mean": 0.094,
+          "std": 0.022192,
+          "ci95_half": 0.027555,
+          "ci95_low": 0.066445,
+          "ci95_high": 0.121555,
+          "per_seed": [
+            0.115,
+            0.105,
+            0.07,
+            0.11,
+            0.07
+          ]
+        }
+      },
+      "gap": {
+        "3-op": -0.813,
+        "5-op": -0.706
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G6": {
+      "status": "NOT MET",
+      "criterion": "Benchmark F (grid_symbolic)",
+      "threshold": "exact_grid_match >= 0.25 on 4x4 & 6x6 (5-seed mean)",
+      "measured": {
+        "4x4_exact_grid_match": {
+          "n": 5,
+          "mean": 0.212,
+          "std": 0.036674,
+          "ci95_half": 0.045537,
+          "ci95_low": 0.166463,
+          "ci95_high": 0.257537,
+          "per_seed": [
+            0.235,
+            0.165,
+            0.26,
+            0.195,
+            0.205
+          ]
+        },
+        "6x6_exact_grid_match": {
+          "n": 5,
+          "mean": 0.164,
+          "std": 0.029665,
+          "ci95_half": 0.036834,
+          "ci95_low": 0.127166,
+          "ci95_high": 0.200834,
+          "per_seed": [
+            0.175,
+            0.195,
+            0.165,
+            0.17,
+            0.115
+          ]
+        },
+        "4x4_cell_accuracy": {
+          "n": 5,
+          "mean": 0.792438,
+          "std": 0.016005,
+          "ci95_half": 0.019873,
+          "ci95_low": 0.772564,
+          "ci95_high": 0.812311,
+          "per_seed": [
+            0.807813,
+            0.772813,
+            0.808438,
+            0.780312,
+            0.792813
+          ]
+        },
+        "6x6_cell_accuracy": {
+          "n": 5,
+          "mean": 0.712083,
+          "std": 0.001957,
+          "ci95_half": 0.00243,
+          "ci95_low": 0.709654,
+          "ci95_high": 0.714513,
+          "per_seed": [
+            0.711389,
+            0.710139,
+            0.714028,
+            0.714306,
+            0.710556
+          ]
+        }
+      },
+      "gap": {
+        "4x4": -0.038,
+        "6x6": -0.086
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G7": {
+      "status": "PASS",
+      "criterion": "Adaptive Compute Savings vs FIXED(T_max)",
+      "threshold": ">= 15% savings on >= 3 tasks with <= 1.0 pct-pt exact-match drop",
+      "measured": {
+        "qualifying_tasks_count": 4,
+        "qualifying_tasks": [
+          "balanced_parens",
+          "sequence_copy_reverse",
+          "modular_arithmetic",
+          "grid_symbolic"
+        ],
+        "per_task": {
+          "parity_cumulative": {
+            "compute_savings_frac": {
+              "n": 5,
+              "mean": 0.110333,
+              "std": 0.123176,
+              "ci95_half": 0.152944,
+              "ci95_low": -0.04261,
+              "ci95_high": 0.263277,
+              "per_seed": [
+                0.013333,
+                0.229167,
+                0.005,
+                0.258333,
+                0.045833
+              ]
+            },
+            "hybrid_avg_steps": {
+              "n": 5,
+              "mean": 5.338,
+              "std": 0.739059,
+              "ci95_half": 0.917662,
+              "ci95_low": 4.420338,
+              "ci95_high": 6.255662,
+              "per_seed": [
+                5.92,
+                4.625,
+                5.97,
+                4.45,
+                5.725
+              ]
+            },
+            "fixed_avg_steps": {
+              "n": 5,
+              "mean": 6.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 6.0,
+              "ci95_high": 6.0,
+              "per_seed": [
+                6.0,
+                6.0,
+                6.0,
+                6.0,
+                6.0
+              ]
+            },
+            "exact_match_drop": {
+              "n": 5,
+              "mean": 0.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 0.0,
+              "ci95_high": 0.0,
+              "per_seed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "primary_metric_drop": {
+              "n": 5,
+              "mean": 0.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 0.0,
+              "ci95_high": 0.0,
+              "per_seed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "hybrid_exact_match": {
+              "n": 5,
+              "mean": 1.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 1.0,
+              "ci95_high": 1.0,
+              "per_seed": [
+                1.0,
+                1.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            },
+            "fixed_exact_match": {
+              "n": 5,
+              "mean": 1.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 1.0,
+              "ci95_high": 1.0,
+              "per_seed": [
+                1.0,
+                1.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            }
+          },
+          "balanced_parens": {
+            "compute_savings_frac": {
+              "n": 5,
+              "mean": 0.160667,
+              "std": 0.032699,
+              "ci95_half": 0.040601,
+              "ci95_low": 0.120065,
+              "ci95_high": 0.201268,
+              "per_seed": [
+                0.11,
+                0.188333,
+                0.145833,
+                0.1775,
+                0.181667
+              ]
+            },
+            "hybrid_avg_steps": {
+              "n": 5,
+              "mean": 5.036,
+              "std": 0.196195,
+              "ci95_half": 0.243608,
+              "ci95_low": 4.792391,
+              "ci95_high": 5.279608,
+              "per_seed": [
+                5.34,
+                4.87,
+                5.125,
+                4.935,
+                4.91
+              ]
+            },
+            "fixed_avg_steps": {
+              "n": 5,
+              "mean": 6.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 6.0,
+              "ci95_high": 6.0,
+              "per_seed": [
+                6.0,
+                6.0,
+                6.0,
+                6.0,
+                6.0
+              ]
+            },
+            "exact_match_drop": {
+              "n": 5,
+              "mean": 0.001,
+              "std": 0.006519,
+              "ci95_half": 0.008095,
+              "ci95_low": -0.007095,
+              "ci95_high": 0.009095,
+              "per_seed": [
+                0.005,
+                0.005,
+                0.0,
+                0.005,
+                -0.01
+              ]
+            },
+            "primary_metric_drop": {
+              "n": 5,
+              "mean": 0.001,
+              "std": 0.006519,
+              "ci95_half": 0.008095,
+              "ci95_low": -0.007095,
+              "ci95_high": 0.009095,
+              "per_seed": [
+                0.005,
+                0.005,
+                0.0,
+                0.005,
+                -0.01
+              ]
+            },
+            "hybrid_exact_match": {
+              "n": 5,
+              "mean": 0.772,
+              "std": 0.064382,
+              "ci95_half": 0.07994,
+              "ci95_low": 0.69206,
+              "ci95_high": 0.85194,
+              "per_seed": [
+                0.835,
+                0.685,
+                0.74,
+                0.835,
+                0.765
+              ]
+            },
+            "fixed_exact_match": {
+              "n": 5,
+              "mean": 0.773,
+              "std": 0.065727,
+              "ci95_half": 0.08161,
+              "ci95_low": 0.69139,
+              "ci95_high": 0.85461,
+              "per_seed": [
+                0.84,
+                0.69,
+                0.74,
+                0.84,
+                0.755
+              ]
+            }
+          },
+          "sorting": {
+            "compute_savings_frac": {
+              "n": 5,
+              "mean": 0.002667,
+              "std": 0.001807,
+              "ci95_half": 0.002243,
+              "ci95_low": 0.000423,
+              "ci95_high": 0.00491,
+              "per_seed": [
+                0.003333,
+                0.004167,
+                0.0,
+                0.001667,
+                0.004167
+              ]
+            },
+            "hybrid_avg_steps": {
+              "n": 5,
+              "mean": 5.984,
+              "std": 0.01084,
+              "ci95_half": 0.013459,
+              "ci95_low": 5.970541,
+              "ci95_high": 5.997459,
+              "per_seed": [
+                5.98,
+                5.975,
+                6.0,
+                5.99,
+                5.975
+              ]
+            },
+            "fixed_avg_steps": {
+              "n": 5,
+              "mean": 6.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 6.0,
+              "ci95_high": 6.0,
+              "per_seed": [
+                6.0,
+                6.0,
+                6.0,
+                6.0,
+                6.0
+              ]
+            },
+            "exact_match_drop": {
+              "n": 5,
+              "mean": 0.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 0.0,
+              "ci95_high": 0.0,
+              "per_seed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "primary_metric_drop": {
+              "n": 5,
+              "mean": 9.5e-05,
+              "std": 0.000514,
+              "ci95_half": 0.000638,
+              "ci95_low": -0.000543,
+              "ci95_high": 0.000732,
+              "per_seed": [
+                0.0,
+                0.000939,
+                0.0,
+                -0.000466,
+                0.0
+              ]
+            },
+            "hybrid_exact_match": {
+              "n": 5,
+              "mean": 0.068,
+              "std": 0.02515,
+              "ci95_half": 0.031227,
+              "ci95_low": 0.036773,
+              "ci95_high": 0.099227,
+              "per_seed": [
+                0.1,
+                0.045,
+                0.075,
+                0.08,
+                0.04
+              ]
+            },
+            "fixed_exact_match": {
+              "n": 5,
+              "mean": 0.068,
+              "std": 0.02515,
+              "ci95_half": 0.031227,
+              "ci95_low": 0.036773,
+              "ci95_high": 0.099227,
+              "per_seed": [
+                0.1,
+                0.045,
+                0.075,
+                0.08,
+                0.04
+              ]
+            }
+          },
+          "sequence_copy_reverse": {
+            "compute_savings_frac": {
+              "n": 5,
+              "mean": 0.156,
+              "std": 0.050981,
+              "ci95_half": 0.063302,
+              "ci95_low": 0.092698,
+              "ci95_high": 0.219302,
+              "per_seed": [
+                0.146667,
+                0.081667,
+                0.224167,
+                0.160833,
+                0.166667
+              ]
+            },
+            "hybrid_avg_steps": {
+              "n": 5,
+              "mean": 5.064,
+              "std": 0.305888,
+              "ci95_half": 0.37981,
+              "ci95_low": 4.68419,
+              "ci95_high": 5.44381,
+              "per_seed": [
+                5.12,
+                5.51,
+                4.655,
+                5.035,
+                5.0
+              ]
+            },
+            "fixed_avg_steps": {
+              "n": 5,
+              "mean": 6.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 6.0,
+              "ci95_high": 6.0,
+              "per_seed": [
+                6.0,
+                6.0,
+                6.0,
+                6.0,
+                6.0
+              ]
+            },
+            "exact_match_drop": {
+              "n": 5,
+              "mean": 0.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 0.0,
+              "ci95_high": 0.0,
+              "per_seed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "primary_metric_drop": {
+              "n": 5,
+              "mean": -1.3e-05,
+              "std": 0.001273,
+              "ci95_half": 0.00158,
+              "ci95_low": -0.001593,
+              "ci95_high": 0.001567,
+              "per_seed": [
+                -0.001531,
+                0.0,
+                0.00197,
+                0.0,
+                -0.000503
+              ]
+            },
+            "hybrid_exact_match": {
+              "n": 5,
+              "mean": 0.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 0.0,
+              "ci95_high": 0.0,
+              "per_seed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            },
+            "fixed_exact_match": {
+              "n": 5,
+              "mean": 0.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 0.0,
+              "ci95_high": 0.0,
+              "per_seed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "modular_arithmetic": {
+            "compute_savings_frac": {
+              "n": 5,
+              "mean": 0.664667,
+              "std": 0.004472,
+              "ci95_half": 0.005553,
+              "ci95_low": 0.659114,
+              "ci95_high": 0.67022,
+              "per_seed": [
+                0.656667,
+                0.666667,
+                0.666667,
+                0.666667,
+                0.666667
+              ]
+            },
+            "hybrid_avg_steps": {
+              "n": 5,
+              "mean": 2.012,
+              "std": 0.026833,
+              "ci95_half": 0.033317,
+              "ci95_low": 1.978683,
+              "ci95_high": 2.045317,
+              "per_seed": [
+                2.06,
+                2.0,
+                2.0,
+                2.0,
+                2.0
+              ]
+            },
+            "fixed_avg_steps": {
+              "n": 5,
+              "mean": 6.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 6.0,
+              "ci95_high": 6.0,
+              "per_seed": [
+                6.0,
+                6.0,
+                6.0,
+                6.0,
+                6.0
+              ]
+            },
+            "exact_match_drop": {
+              "n": 5,
+              "mean": 0.002,
+              "std": 0.005701,
+              "ci95_half": 0.007079,
+              "ci95_low": -0.005079,
+              "ci95_high": 0.009079,
+              "per_seed": [
+                -0.005,
+                0.0,
+                0.01,
+                0.0,
+                0.005
+              ]
+            },
+            "primary_metric_drop": {
+              "n": 5,
+              "mean": 0.002,
+              "std": 0.005701,
+              "ci95_half": 0.007079,
+              "ci95_low": -0.005079,
+              "ci95_high": 0.009079,
+              "per_seed": [
+                -0.005,
+                0.0,
+                0.01,
+                0.0,
+                0.005
+              ]
+            },
+            "hybrid_exact_match": {
+              "n": 5,
+              "mean": 0.085,
+              "std": 0.023184,
+              "ci95_half": 0.028787,
+              "ci95_low": 0.056213,
+              "ci95_high": 0.113787,
+              "per_seed": [
+                0.125,
+                0.07,
+                0.07,
+                0.085,
+                0.075
+              ]
+            },
+            "fixed_exact_match": {
+              "n": 5,
+              "mean": 0.087,
+              "std": 0.019235,
+              "ci95_half": 0.023884,
+              "ci95_low": 0.063116,
+              "ci95_high": 0.110884,
+              "per_seed": [
+                0.12,
+                0.07,
+                0.08,
+                0.085,
+                0.08
+              ]
+            }
+          },
+          "grid_symbolic": {
+            "compute_savings_frac": {
+              "n": 5,
+              "mean": 0.3455,
+              "std": 0.009976,
+              "ci95_half": 0.012386,
+              "ci95_low": 0.333114,
+              "ci95_high": 0.357886,
+              "per_seed": [
+                0.351667,
+                0.359167,
+                0.344167,
+                0.336667,
+                0.335833
+              ]
+            },
+            "hybrid_avg_steps": {
+              "n": 5,
+              "mean": 3.927,
+              "std": 0.059854,
+              "ci95_half": 0.074318,
+              "ci95_low": 3.852682,
+              "ci95_high": 4.001318,
+              "per_seed": [
+                3.89,
+                3.845,
+                3.935,
+                3.98,
+                3.985
+              ]
+            },
+            "fixed_avg_steps": {
+              "n": 5,
+              "mean": 6.0,
+              "std": 0.0,
+              "ci95_half": 0.0,
+              "ci95_low": 6.0,
+              "ci95_high": 6.0,
+              "per_seed": [
+                6.0,
+                6.0,
+                6.0,
+                6.0,
+                6.0
+              ]
+            },
+            "exact_match_drop": {
+              "n": 5,
+              "mean": -0.002,
+              "std": 0.004472,
+              "ci95_half": 0.005553,
+              "ci95_low": -0.007553,
+              "ci95_high": 0.003553,
+              "per_seed": [
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                -0.01
+              ]
+            },
+            "primary_metric_drop": {
+              "n": 5,
+              "mean": -0.00025,
+              "std": 0.000261,
+              "ci95_half": 0.000325,
+              "ci95_low": -0.000575,
+              "ci95_high": 7.5e-05,
+              "per_seed": [
+                -0.000312,
+                0.0,
+                -0.000312,
+                0.0,
+                -0.000625
+              ]
+            },
+            "hybrid_exact_match": {
+              "n": 5,
+              "mean": 0.181,
+              "std": 0.01917,
+              "ci95_half": 0.023803,
+              "ci95_low": 0.157197,
+              "ci95_high": 0.204803,
+              "per_seed": [
+                0.19,
+                0.15,
+                0.195,
+                0.175,
+                0.195
+              ]
+            },
+            "fixed_exact_match": {
+              "n": 5,
+              "mean": 0.179,
+              "std": 0.017819,
+              "ci95_half": 0.022125,
+              "ci95_low": 0.156875,
+              "ci95_high": 0.201125,
+              "per_seed": [
+                0.19,
+                0.15,
+                0.195,
+                0.175,
+                0.185
+              ]
+            }
+          }
+        }
+      },
+      "gap": {
+        "qualifying_tasks_gap": 1
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G8": {
+      "status": "PASS",
+      "criterion": "5-Seed Statistical Rigor",
+      "threshold": "All 5 seeds [42, 123, 456, 789, 2026], 120 runs with mean, std, per-seed, 95% CI",
+      "measured": {
+        "seeds": [
+          42,
+          123,
+          456,
+          789,
+          2026
+        ],
+        "total_runs": 120
+      },
+      "evidence": "results/v2/tables/v2_5seed_runs.csv"
+    },
+    "G9": {
+      "status": "PASS",
+      "criterion": "CPU, Parameter & Memory Budgets",
+      "threshold": "CUDA=False, total <= 250k, vera_v2_full active <= 100k, peak RSS <= 1024 MB",
+      "measured": {
+        "cuda_available": false,
+        "max_total_params": 46627,
+        "max_vera_active_params": 46627,
+        "peak_rss_mb": 311.22
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G10": {
+      "status": "PASS",
+      "criterion": "5-Split Integrity & Zero Leakage",
+      "threshold": "Unique SHA-256 hashes across train/evo_val/hparam_val/final_test/ood_test",
+      "measured": {
+        "all_splits_hash_disjoint": true
+      },
+      "evidence": "results/v2/tables/v2_5seed_summary.json"
+    },
+    "G11": {
+      "status": "PASS",
+      "criterion": "Checkpoint & Resume Audit",
+      "threshold": "Schema 2.0 roundtrip + bit-identical mid-training resume determinism on CPU",
+      "measured": "Verified by tests/test_v2_acceptance.py (passed)",
+      "evidence": "tests/test_v2_acceptance.py"
+    },
+    "G12": {
+      "status": "PASS",
+      "criterion": "Full Test Suite",
+      "threshold": "All 18 test categories + E2E acceptance pass (0 failed, 0 skipped)",
+      "measured": {
+        "passed": 238,
+        "failed": 0,
+        "skipped": 0,
+        "warnings": 1,
+        "duration_sec": 311.69
+      },
+      "evidence": "python -m pytest -v"
+    },
+    "G13": {
+      "status": "PASS",
+      "criterion": "Complete Documentation",
+      "threshold": "All 10 docs/v2/*.md + docs/v2/versions/v2.0.{1..7}_findings.md + v2.0.0_release_gate.md",
+      "measured": {
+        "core_docs_count": 10,
+        "version_docs_count": 8
+      },
+      "evidence": "docs/v2/"
+    },
+    "G14": {
+      "status": "PASS",
+      "criterion": "Git Hygiene",
+      "threshold": "Every commit after v2.0.6 reports 1 file changed",
+      "measured": {
+        "commits_checked": 21,
+        "offending": [],
+        "passed": true
+      },
+      "evidence": "git diff-tree --no-commit-id --name-only -r"
+    }
+  }
+}
