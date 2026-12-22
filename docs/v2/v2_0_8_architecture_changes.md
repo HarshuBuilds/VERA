@@ -24,3 +24,13 @@
   - **G1 (`parity_cumulative`):** `hparam_val_em=1.0000` vs `ood_test_em=0.4450` confirms OOD length-generalization variance remains unresolved with `global_ctx_mix` present.
   - **G3 (`sorting`) & G4 (`sequence_copy_reverse`):** `0.0000` OOD EM confirms non-pointer recurrent topologies cannot bypass the comparison/addressing bottleneck.
   - **G5 (`modular_arithmetic`):** `avg_steps = 2.03 / 2.03` confirms premature adaptive halting at `t_min=2` under `eps_state=0.14`.
+
+
+## Full Recovery Sweep Validation of `NodeType.ATTN_MIX`
+
+- Added `attn_mix` support validation fix in `experiments/v2/run_v2_0_8_full_sweep.py` (`b67ba31`) so `init_node_types` are always included in `cfg.model.graph.allowed_node_types` before checkpoint save/load.
+- Empirical impact of `attn_mix` (all runs `<= 35k` active params, CPU-only, `float32`):
+  - **G3 (`sorting`):** `hparam_val_em` `0.6950 -> 0.9600` (`+0.2650`), `final_test_em` `0.6050 -> 0.9550` (`+0.3500`), `ood_test_em` `0.0000` (length extrapolation gap remains).
+  - **G4 (`sequence_copy_reverse`):** `hparam_val_em` `0.0100 -> 1.0000` (`+0.9900`), `final_test_em` `0.0050 -> 0.9900` (`+0.9850`), `ood_test_em` `0.0000` (length extrapolation gap remains).
+  - **G5 (`modular_arithmetic`):** `hparam_val_em=0.1100`, `final_test_em=0.1250`, `ood_test_em=0.1000` (`+0.0060` vs V2.0.7).
+- **G1 (`parity_cumulative`):** Removing `global_ctx_mix` and using `causal_gru` (`[causal_gru, low_rank_ffn, causal_gated]` at `28,911` params or `[causal_gru]*3` at `34,935` params) solved `parity_cumulative` completely (`1.0000` ID & OOD EM).
