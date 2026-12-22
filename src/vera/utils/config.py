@@ -348,6 +348,7 @@ class VERAConfig:
             "causal_gru",
             "causal_conv_scan",
             "causal_bidir",
+            "attn_mix",
         }
         for node_type in (*g.init_node_types, *g.allowed_node_types):
             if node_type not in valid_types:
