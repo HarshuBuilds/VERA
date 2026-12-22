@@ -1,0 +1,6 @@
+phase,hyp_id,seed,active_params,wall_s,peak_rss_mb,hparam_val_exact_grid,hparam_val_cell_acc,final_test_4x4_exact_grid,final_test_4x4_cell_acc,ood_test_6x6_exact_grid,ood_test_6x6_cell_acc
+5seed,h2_attn_attn_conv,42,66586,588.167,108.31,0.215,0.7672,0.195,0.7666,0.165,0.684388
+5seed,h2_attn_attn_conv,123,66586,437.994,222.93,0.095,0.7336,0.13,0.7474,0.09,0.696633
+5seed,h2_attn_attn_conv,456,66586,420.347,105.51,0.125,0.728,0.16,0.7534,0.15,0.689796
+5seed,h2_attn_attn_conv,789,66586,392.893,104.2,0.165,0.753,0.175,0.7456,0.125,0.685918
+5seed,h2_attn_attn_conv,2026,66586,443.771,103.35,0.18,0.7578,0.21,0.7372,0.105,0.688469
