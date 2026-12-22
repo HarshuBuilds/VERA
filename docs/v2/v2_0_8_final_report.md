@@ -32,3 +32,18 @@
 1. Run the deferred **Experiments B–F** in isolated per-experiment CPU jobs (starting with **B** on G1, **D** on G5, and **A/C** on G6) so each completes within a predictable budget.
 2. Prototype lightweight **1D pointer/attention** (`G4`, `G3`) and **2D neighborhood message passing** (`G6`) nodes before attempting another 5-seed release gate.
 3. Keep `v2.0.0` untagged until all 14 gates G1–G14 strictly `PASS` on 5 seeds.
+
+
+## Final Report Addendum — V2.0.8 Full Recovery Sweep (`seed=42`)
+
+- **Sweep completed:** `14/14` runs on CPU (`cuda=False`, `float32`, `total_wall_s=4270.8s`, active params `27,663–34,935`, peak RSS `95.3–220.9 MB`).
+- **Artifacts:** `results/v2/v2.0.8/full_recovery_experiments.json` (`846b1ac`), `results/v2/v2.0.8/full_recovery_experiments.csv` (`f4e5b09`).
+- **Full pytest:** `249 passed, 0 failed, 0 skipped, 1 warning` (`PYTHONPATH=src`).
+- **Gate status (G1–G6, single seed `42`):**
+  - **G1 (`parity_cumulative`): PASS** (`ood_test_em=1.0000`, `+0.3820` vs V2.0.7; requires 5-seed confirmation).
+  - **G2 (`balanced_parens`): NOT MET** (`ood_test_em=0.6150`, `-0.0180` vs V2.0.7).
+  - **G3 (`sorting`): NOT MET** (`ood_test_em=0.0000`, though `attn_mix` lifted `hparam_val_em` to `0.9600` / `final_test_em` to `0.9550`).
+  - **G4 (`sequence_copy_reverse`): NOT MET** (`ood_test_em=0.0000`, though `attn_mix` lifted `hparam_val_em` to `1.0000` / `final_test_em` to `0.9900`).
+  - **G5 (`modular_arithmetic`): NOT MET** (`ood_test_em=0.1000`, `+0.0060` vs V2.0.7).
+  - **G6 (`grid_symbolic`): NOT MET** (`ood_test_em=0.1500`, `-0.0140` vs V2.0.7).
+- **Release decision:** **`v2.0.0` remains unreleased** because G2–G6 remain `NOT MET` on OOD and G1 has not yet been confirmed across 5 seeds.
